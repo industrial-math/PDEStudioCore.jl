@@ -644,7 +644,9 @@ Runs the complete pipeline for a [`SimulationConfig`](@ref) and returns a [`RunS
    `config.reference` (`params -> (x -> u_exact)`; without one the reference layer is left as it is), all of them when
    the reference layer was evaluated with another reference. A reference whose code changed (the file defining it, or
    its package's version) is handled by `on_changed_sources` like solver results: `:warn` keeps the reference layer
-   and reports it as `:outdated`, `:recompute` evaluates it again, `:ignore` only looks at the package version. The
+   and reports it as `:outdated`, `:recompute` evaluates it again, `:ignore` only looks at the package version.
+   (`:recompute` applies to the simulations as well: to evaluate an outdated reference layer again without running
+   simulations made with other code, e.g. on copies of another store's runs, use `force_stats = true`.) The
    reference layer belongs to one reference: if statistics are missing (e.g. newly registered ones), all of them are
    evaluated with the current reference and reported as `:refreshed`. When the simulation or reference layer
    changes (a statistic evaluated, replaced or removed), the post-processing layer is dropped (the post-processors run
@@ -749,8 +751,9 @@ function run_all_simulations(config::SimulationConfig; force_overwrite::Bool = f
         end
         if get(stats, :outdated, 0) > 0
             @warn "$(stats[:outdated]) dataset(s) have statistics evaluated with another version of the reference " *
-                  "$(config.reference) (its file or package changed) and are kept. on_changed_sources = :recompute or " *
-                  "force_stats = true evaluates them again."
+                  "$(config.reference) (its file or package changed) and are kept. force_stats = true evaluates them " *
+                  "again without running the simulations (on_changed_sources = :recompute also runs again the " *
+                  "simulations made with other code)."
         end
         if get(stats, :refreshed, 0) > 0
             @warn "$(stats[:refreshed]) dataset(s) had statistics evaluated with another version of the reference " *

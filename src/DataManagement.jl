@@ -142,7 +142,7 @@ function delete_sim_data(match_params::AbstractDict; dry_run::Bool = false)
 end
 
 """
-    import_sim_data(source; filter_pairs = nothing, remove_keys = Symbol[]) -> Vector{Pair{String, String}}
+    import_sim_data(source; filter_pairs = nothing, remove_keys = Symbol[], postprocessing = true) -> Vector{Pair{String, String}}
 
 Copies runs into the store, the data folder of the current save path: the `.jld2` file `source`, or every `.jld2`
 file below the directory `source` (e.g. the data folder of another save path or of another machine). Each run is stored under the hash of its parameters, as `data/<hash>.jld2` ([`calculate_hash`](@ref)).
@@ -165,10 +165,15 @@ first (by path) is imported, the others are reported.
 - `remove_keys`: parameter keys that didn't affect the result (e.g. one that no longer exists), dropped from the
   parameters. Otherwise the run is copied as it is: its data, statistics, and evaluation and post-processing records.
   To change a parameter that matters, run the solver again.
+- `postprocessing = false`: the copies leave out the post-processing layer: the statistics that post-processors added
+  and their records (the simulation and reference layers are copied as they are). For a study that post-processes
+  copies of another store's runs with its own post-processor: another post-processor's statistics don't take names
+  it needs, and its records don't count. The source files are never changed.
 
 Returns the `source => destination` pairs of the runs it copied.
 """
-function import_sim_data(source::AbstractString; filter_pairs = nothing, remove_keys::AbstractVector = Symbol[])
+function import_sim_data(source::AbstractString; filter_pairs = nothing, remove_keys::AbstractVector = Symbol[],
+                         postprocessing::Bool = true)
     dir = _data_dir()
     real(p) = ispath(p) ? realpath(p) : abspath(p)
     inside(a, b) = startswith(joinpath(real(a), ""), joinpath(real(b), ""))
@@ -234,10 +239,16 @@ function import_sim_data(source::AbstractString; filter_pairs = nothing, remove_
                 @warn "Not imported: $src: $checked"
                 push!(failed, src); continue
             end
-            if _raw_identity(stored) == _identity(params)
+            # (the post-processing layer is left out: only if there is one, the copy is written again)
+            drop_post = !postprocessing && haskey(_open_data(_file_metadata, staged), :postprocessed)
+            if _raw_identity(stored) == _identity(params) && !drop_post
                 mv(staged, dest; force = true)   # (stored as it is: the checked copy)
-            else   # (keys removed: the same data and records, stored with the remaining parameters)
+            else   # (keys removed, or no post-processing: the same data and records, stored with the remaining parameters)
                 raw = _open_data(f -> (r = f["raw"]; r.metadata = _file_metadata(f); r), staged)
+                if drop_post
+                    foreach(k -> delete!(_raw_stats(raw), k), _post_keys(_post_records(raw.metadata)))
+                    delete!(raw.metadata, :postprocessed)
+                end
                 empty!(raw.params)
                 merge!(raw.params, params)
                 # (the records belong to the run under its new parameters: the removed keys didn't change its results)
