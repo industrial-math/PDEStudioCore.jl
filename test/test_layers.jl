@@ -49,6 +49,39 @@ ly_scaled(d) = (add_stat!(d, :ly_scaled, 10.0 * d.params[:k], Symbol[]); true)  
 ly_sneaky(d) = (d.stats[:ly_empty] = 0.5; true)              # (writes a registered name)
 PDEStudioCore.calc_stat(::Val{:ly_empty}, fixed, u, ana, domain) = NaN   # (no result for this data)
 
+@testset "Imports without the post-processing layer" begin
+    old = PDEStudioCore.get_stat_registry()
+    try
+        src_root, dst_root = mktempdir(), mktempdir()
+        set_save_path!(src_root)
+        set_stat_registry!(Dict(:ly_total => :time, :ly_err => :time))
+        p = create_param_dict(:sim_func_name => :ly_solver, :k => 1)
+        run_all_simulations(SimulationConfig(p; reference = :ly_ref_a, postprocess = :ly_weighted); calculate_stats = true)
+        src_file = PDEStudioCore._stored_file(p)
+        src_bytes = read(src_file)
+        # a copy without the post-processing layer: the simulation and reference layers as they are, no post statistics
+        # nor records; the source isn't changed
+        set_save_path!(dst_root)
+        @test length(import_sim_data(joinpath(src_root, "data"); postprocessing = false)) == 1
+        d = load_sim_data(p)
+        @test layer_stats(d, :simulation) == [:Solution, :ly_runtime, :ly_total] && layer_stats(d, :reference) == [:ly_err]
+        @test isempty(layer_stats(d, :postprocess)) && !haskey(d.stats, :ly_weighted) && !haskey(d.metadata, :postprocessed)
+        @test read(src_file) == src_bytes
+        # ... so another post-processor that adds a statistic of the same name runs on it (a study's own), and the copy's
+        # statistics above it are not evaluated again
+        s = run_all_simulations(SimulationConfig(p; reference = :ly_ref_a, postprocess = :ly_weighted); calculate_stats = true)
+        @test s.ran == ParamDict[] && s.stats == Dict(:cached => 1) && s.postprocessing == Dict(:ran => 1)
+        @test ly_val(p, :ly_weighted) == 6.0
+        # the default copies it as it is (a run with no post-processing layer is copied byte for byte either way)
+        dst2 = mktempdir()
+        set_save_path!(dst2)
+        import_sim_data(joinpath(src_root, "data"))
+        @test read(PDEStudioCore._stored_file(p)) == src_bytes
+    finally
+        set_stat_registry!(old)
+    end
+end
+
 @testset "Statistic layers" begin
     old = PDEStudioCore.get_stat_registry()
     try
