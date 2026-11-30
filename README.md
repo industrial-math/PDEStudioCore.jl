@@ -6,13 +6,13 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22893504.svg)](https://doi.org/10.5281/zenodo.22893504)
 [![Build Status](https://github.com/industrial-math/PDEStudioCore.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/industrial-math/PDEStudioCore.jl/actions/workflows/CI.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/industrial-math/PDEStudioCore.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/industrial-math/PDEStudioCore.jl)
-[![Dev Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://industrial-math.github.io/PDEStudioCore.jl/dev/)
-[![Stable Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://industrial-math.github.io/PDEStudioCore.jl/stable/)
+[![Dev Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://www.industrial-mathematics.org/PDEStudioCore.jl/dev/)
+[![Stable Docs](https://img.shields.io/badge/docs-stable-blue.svg)](https://www.industrial-mathematics.org/PDEStudioCore.jl/stable/)
 
-[![AI generation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-generation.json)](https://industrial-math.github.io/PDEStudioCore.jl/dev/aisignoff/)
-[![Human review](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-human-review.json)](https://industrial-math.github.io/PDEStudioCore.jl/dev/aisignoff/)
-[![AI review](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-ai-review.json)](https://industrial-math.github.io/PDEStudioCore.jl/dev/aisignoff/)
-[![AI review findings](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-findings.json)](https://industrial-math.github.io/PDEStudioCore.jl/dev/aisignoff/)
+[![AI generation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-generation.json)](https://www.industrial-mathematics.org/PDEStudioCore.jl/dev/aisignoff/)
+[![Human review](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-human-review.json)](https://www.industrial-mathematics.org/PDEStudioCore.jl/dev/aisignoff/)
+[![AI review](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-ai-review.json)](https://www.industrial-mathematics.org/PDEStudioCore.jl/dev/aisignoff/)
+[![AI review findings](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/industrial-math/PDEStudioCore.jl/badges/aisignoff-findings.json)](https://www.industrial-mathematics.org/PDEStudioCore.jl/dev/aisignoff/)
 </div>
 
 **PDEStudioCore.jl** is a headless Julia backend for running, storing and analysing PDE simulations. You write the solver; PDEStudioCore runs it over parameter sweeps, caches every result on disk under a hash of its parameters, and computes statistics (norms, errors against a reference, conservation) for you.
@@ -121,7 +121,7 @@ Functions are referenced by name and resolved in the module set with `set_target
 
 ## Documentation
 
-The [documentation](https://industrial-math.github.io/PDEStudioCore.jl/) covers the data structures, the `SimulationConfig` in depth, storage and conversions, custom statistics and the full API.
+The [documentation](https://www.industrial-mathematics.org/PDEStudioCore.jl/) covers the data structures, the `SimulationConfig` in depth, storage and conversions, custom statistics and the full API.
 
 ## Citing
 
