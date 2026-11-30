@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-24. `industrial-mathematics-group/PDEStudioCore.jl` #52 at `78a30a82980c0cfac7664066b26a1491e0c09f32`, first parent `c60f98dd2941d58dca312ac37a9d0984cb5cec55`. Rechecked the earlier fix target #50 at `c45656de51caf99d21baeeae430245b775063dbd`, whose first parent was `2a1014abb8c95a31c53d12a992999cd3c7b24a46`. |
+| Reviewed | 2026-11-24. `industrial-math/PDEStudioCore.jl` #52 at `78a30a82980c0cfac7664066b26a1491e0c09f32`, first parent `c60f98dd2941d58dca312ac37a9d0984cb5cec55`. Rechecked the earlier fix target #50 at `c45656de51caf99d21baeeae430245b775063dbd`, whose first parent was `2a1014abb8c95a31c53d12a992999cd3c7b24a46`. |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A3 for #52. Claude Opus and GPT Sol are different tier-2 models, and this review adds two independent scripts run on the reviewed code and its first parent. The #50 recheck is recorded at A2. |
 | Highest finding in #52 | `critical` |

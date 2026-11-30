@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-24. `industrial-mathematics-group/PDEStudioCore.jl` #54 at `de2b6fa9297e75ad95f930dbaeadd7019bda7061`, first parent `e14b95d34c5d56f9955fd564ef84a269bbf3f0b0`. Re-reviewed #52 at `78a30a82980c0cfac7664066b26a1491e0c09f32`, whose first parent was `c60f98dd2941d58dca312ac37a9d0984cb5cec55`. |
+| Reviewed | 2026-11-24. `industrial-math/PDEStudioCore.jl` #54 at `de2b6fa9297e75ad95f930dbaeadd7019bda7061`, first parent `e14b95d34c5d56f9955fd564ef84a269bbf3f0b0`. Re-reviewed #52 at `78a30a82980c0cfac7664066b26a1491e0c09f32`, whose first parent was `c60f98dd2941d58dca312ac37a9d0984cb5cec55`. |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A3 for both merges. Claude Opus and GPT Sol are different tier-2 models, and the new script tests the public pipeline at both revisions and across a cache upgrade. |
 | Highest finding in #54 | `major` |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-25. `industrial-mathematics-group/PDEStudioCore.jl` on `main` at `189b4704690100fa892e38416d60acbcdea27dca` (tag `v0.9.0`), first parent `c4800b4f3bafe9ff544fb7d5e60d4412a8e9b4d0`. Previous whole-codebase review baseline `c45656de51caf99d21baeeae430245b775063dbd`. |
+| Reviewed | 2026-11-25. `industrial-math/PDEStudioCore.jl` on `main` at `189b4704690100fa892e38416d60acbcdea27dca` (tag `v0.9.0`), first parent `c4800b4f3bafe9ff544fb7d5e60d4412a8e9b4d0`. Previous whole-codebase review baseline `c45656de51caf99d21baeeae430245b775063dbd`. |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A1 for the overall snapshot because some lines declare Claude Fable (tier 1). Twelve complete files declare eligible authorship. Eleven receive A2 and `src/Simulations.jl` receives A3 because new pipeline probes exercise it. Its generating model, Claude Opus, is a different tier-2 model. |
 | Highest finding in the snapshot | `critical` |
