@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-25. `industrial-mathematics-group/PDEStudioCore.jl` #63 at `5222e2c2d80770ecbf7e2f8a5c32b86587350d41`, first parent `a966a42e953b16665a06fa898f18ad6ae32c303b`. Rechecked the #60 documentation findings at `c4800b4f3bafe9ff544fb7d5e60d4412a8e9b4d0`, first parent `8952269511c3be1333587f36eda9805303be2135`, and the prior whole-codebase findings in #62. |
+| Reviewed | 2026-11-25. `industrial-math/PDEStudioCore.jl` #63 at `5222e2c2d80770ecbf7e2f8a5c32b86587350d41`, first parent `a966a42e953b16665a06fa898f18ad6ae32c303b`. Rechecked the #60 documentation findings at `c4800b4f3bafe9ff544fb7d5e60d4412a8e9b4d0`, first parent `8952269511c3be1333587f36eda9805303be2135`, and the prior whole-codebase findings in #62. |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A3 for #63 and the #60 recheck. Both changes declare Claude Opus, a different tier-2 model, and the review includes new runnable evidence. The overlapping whole-file attestations for the data guide, serialization and storage remain A1 because their older lines include Claude Fable. The whole simulation pipeline qualifies for A3. |
 | Highest finding in #63 | `major` |

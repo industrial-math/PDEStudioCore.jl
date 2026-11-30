@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-24. `industrial-mathematics-group/PDEStudioCore.jl` #56 at `e7239b665302c4b95373a791a491dba4b1761d62`, first parent `bd4dc5069e9bb0a802c36f1e08e8baa5ac72f1e0`. Re-reviewed #54 at `de2b6fa9297e75ad95f930dbaeadd7019bda7061` (first parent `e14b95d34c5d56f9955fd564ef84a269bbf3f0b0`) and #52 at `78a30a82980c0cfac7664066b26a1491e0c09f32` (first parent `c60f98dd2941d58dca312ac37a9d0984cb5cec55`). |
+| Reviewed | 2026-11-24. `industrial-math/PDEStudioCore.jl` #56 at `e7239b665302c4b95373a791a491dba4b1761d62`, first parent `bd4dc5069e9bb0a802c36f1e08e8baa5ac72f1e0`. Re-reviewed #54 at `de2b6fa9297e75ad95f930dbaeadd7019bda7061` (first parent `e14b95d34c5d56f9955fd564ef84a269bbf3f0b0`) and #52 at `78a30a82980c0cfac7664066b26a1491e0c09f32` (first parent `c60f98dd2941d58dca312ac37a9d0984cb5cec55`). |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A3. The reviewed merges name Claude Opus, a different tier-2 model. The evidence includes new public-pipeline tests on both revisions and an independently rerun cache upgrade. |
 | Highest finding in #56 | `major` |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-24. `industrial-mathematics-group/PDEStudioCore.jl` #60 at `c4800b4f3bafe9ff544fb7d5e60d4412a8e9b4d0`, first parent `8952269511c3be1333587f36eda9805303be2135`. Rechecked #58 at `50b1f71cc6c2162b5affd9198569b9e5e08cdee7`, whose first parent is `11537e57546be570a1c207590fe1eb4128b5f82c`. |
+| Reviewed | 2026-11-24. `industrial-math/PDEStudioCore.jl` #60 at `c4800b4f3bafe9ff544fb7d5e60d4412a8e9b4d0`, first parent `8952269511c3be1333587f36eda9805303be2135`. Rechecked #58 at `50b1f71cc6c2162b5affd9198569b9e5e08cdee7`, whose first parent is `11537e57546be570a1c207590fe1eb4128b5f82c`. |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A3. Both merges name Claude Opus, a different tier-2 model. New evidence covers key-type boundaries, the public simulation pipeline, and an independently rerun legacy-store check. |
 | Highest finding in #60 | `minor` |

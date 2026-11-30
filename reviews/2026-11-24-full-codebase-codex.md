@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Reviewed | 2026-11-24. `industrial-mathematics-group/PDEStudioCore.jl` on `main` at `feddb460d19502b6e3e2b90ccfd57a63be5a1cd3`. Its first parent and the previously reviewed code are `904535c180b9b157561156731685869d8a003bb6`. |
+| Reviewed | 2026-11-24. `industrial-math/PDEStudioCore.jl` on `main` at `feddb460d19502b6e3e2b90ccfd57a63be5a1cd3`. Its first parent and the previously reviewed code are `904535c180b9b157561156731685869d8a003bb6`. |
 | Reviewer | GPT Sol (OpenAI), new session without the generating conversation. |
 | Level | A1 for the package as a whole. The line declarations include Claude Fable (tier 1), above GPT Sol (tier 2). Ten complete files qualify for the requested A2 because their declared generating model is Claude Opus, a different tier-2 model. The record gives the level and highest finding for each file. |
 | Highest whole-codebase finding | Critical |
