@@ -1,7 +1,7 @@
 # AI declarations, checked by aisignoff: file-level annotations below, line-level declarations from [history].
 # Scheme: https://github.com/industrial-math/.github/blob/main/.github/CONTRIBUTING.md#ai-assisted-contributions
 version = 4
-
+exclude = ["test/fixtures/v0.4/data/**"]
 # Line by line: the commit that landed a line on main declares it. For a pull request into main that is its
 # merge commit, whose message is the PR description with the ticked AI declaration of the template. Lines
 # whose commit declares nothing keep the file-level declarations of the annotations below.
