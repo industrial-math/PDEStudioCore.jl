@@ -1,0 +1,275 @@
+# An independent AI review, recorded by 'aisignoff attest'. The review folder keeps it as it is:
+# a later review goes into a new file.
+
+[[attestations]]
+path = "src/Config.jl"
+blob = "a2aa3942e199a402130e6bd51662ed8886ee9003"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/ConfigFiles.jl"
+blob = "a116970886825e90cccf172e23b9e20eb410e433"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Constructors.jl"
+blob = "8f0e227760443a7efb0948d6951b7340b0431809"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/ConversionUtils.jl"
+blob = "86e8b32522d4553f3e8a1c3c70a4844883ff2092"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/DataManagement.jl"
+blob = "dc852df3d1834c8cd6195b095a57cf3a660eb8cf"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Display.jl"
+blob = "53b28bfc2c438434b140f10fb36dca960dcee740"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/_main.jl"
+blob = "49f51a82ba81b4204df76868d6776e3357670aeb"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/advection_1d.jl"
+blob = "7f14f8e8ef40729e8660b19f5718f339bd6738b8"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/burgers_1d.jl"
+blob = "48a0f7303f6bc4523c69fd57152e2c1686af59aa"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/heat_1d.jl"
+blob = "d56405609b976ee1596bca031b444458ffdcba34"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/heat_2d.jl"
+blob = "cac60ac628396079ba93d4b7573fffc8d028d34e"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/particles_2d.jl"
+blob = "d5e834e9e60e73266c7c4e7e2898eeefd071b503"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Examples/poisson_2d.jl"
+blob = "a332297432f3932e298f901474d2c71f24652023"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/IOUtils.jl"
+blob = "77a0f07968a403fda56e87e52d79e591d7b288f6"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/PDEStudioCore.jl"
+blob = "bbebb47f8a0a1e7081b1862f7e4cbcfe375d38a8"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Serialization.jl"
+blob = "34c45eee705fbfdc1d933c1933bc92718acd66a1"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/SimData.jl"
+blob = "3e424a583c4a3e730c3c88b81c6f0a5a2a0d56ae"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Simulations.jl"
+blob = "63b29ece04b1006931eb9f12ee8a66192b429a2b"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/StatCalculation.jl"
+blob = "f1d18df69d127a3a5c4b61a6c686d27d030e1d91"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/StatLayers.jl"
+blob = "0edec11c1cce7ffec34cc8408963709dc8a90523"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "src/Structs.jl"
+blob = "0ddcdad29db04d794c413879d3f77f347122151b"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "presets/hyperbolic.jl"
+blob = "416761e9f9db6ae214677103ebcea01a18f09960"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/index.md"
+blob = "042eb30e4cb222ed07b7239298b6a338cbb0ea1c"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/simulation_config.md"
+blob = "5a54716207f535849c5334a599c819283501f281"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/advanced_config.md"
+blob = "55fc4897a2ef1d43245b474fd14e987e7e181761"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/data.md"
+blob = "9de1357442cec321d1ca4b8338e06b6548080acf"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/statistics.md"
+blob = "08e296ba9a031e9a4689ca476dc0540132b446d1"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/examples.md"
+blob = "4062970ef698d3f05681a0b06d35b23be02d8c3c"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/api.md"
+blob = "7b3627de1f38a821b3adefd6150d48d02c6d55b5"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/api_pipeline.md"
+blob = "12c3923354b040a3d17e48f3619c7d5902ba446a"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/src/aisignoff.md"
+blob = "6a8bbb00bff65b6846a24fd124906b1a275d13be"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/make.jl"
+blob = "47c837a9bf75dcd89adb6430bc2d49247b545381"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "docs/Project.toml"
+blob = "72243dc4d63a03a7f6d45f15130fe4469e545f31"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "README.md"
+blob = "c47993dfc5412b36c91fba76bf00088b577f9819"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "AGENTS.md"
+blob = "d6f9e183db448b686801bc9c6ae37116346e53a2"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "CLAUDE.md"
+blob = "43c994c2d3617f947bcb5adf1933e21dabe46bb5"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "Project.toml"
+blob = "ff8a367f610118ce84ba2434fd0d0257ef87f138"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = "test/Project.toml"
+blob = "40eb4ce7504a62067e4faa0526f6d8143643772c"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
+
+[[attestations]]
+path = ".github/workflows/julia-ci.yml"
+blob = "7e0b1df5b1ddfb592cfc25c57085cc0b76958826"
+AI-Review = "A1"
+AI-Reviewed-by = ["Claude Opus 5 (Anthropic) [effort=high], new session without the generating conversation, reviews/2026-12-06-main-23f2688-claude-a1.md"]
+AI-Review-Findings = "minor"
