@@ -7,6 +7,7 @@ exclude = ["test/fixtures/v0.4/data/**"]
 # whose commit declares nothing keep the file-level declarations of the annotations below.
 [history]
 default-branch = "main"
+ai-review-since = "26c8f7845fe65d707063e11b089fb854d1ad2c87"
 
 [[annotations]]
 path = "**"
