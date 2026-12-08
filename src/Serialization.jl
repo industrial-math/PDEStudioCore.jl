@@ -724,7 +724,7 @@ _same_value(a, b) = sprint(_encode, a) == sprint(_encode, b)
 # of the hash (`_same_value`)
 function _has_pairs(clean::AbstractDict, pairs)
     pairs = collect(pairs)   # (read once: a one-pass iterator would be used up by the check)
-    foreach(((k, v),) -> _check_param(v, ":$k"), pairs)   # (a filter value is a parameter value: a function is refused)
+    foreach(((k, v),) -> _check_param(v, ":$k"; top = true), pairs)   # (a filter value is a parameter value: a function is refused)
     return all(((k, v),) -> haskey(clean, Symbol(k)) && _same_value(clean[Symbol(k)], _normalize_param(v)), pairs)
 end
 

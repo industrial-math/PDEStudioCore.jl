@@ -102,6 +102,19 @@ end
     @test delete_sim_data(Dict(:k => 1)) == [st_name(st_params(1))] && isempty(find_sim_data(; verbose = false))
 end
 
+@testset "Store: a top-level nothing is a valid filter value" begin
+    st_fresh()
+    a, b = st_save(st_params(nothing), 7), st_save(st_params(1), 9)
+    @test find_sim_data(Dict(:k => nothing); verbose = false) == [a]
+    @test size(sim_data_table(Dict(:k => nothing)), 1) == 1
+    @test delete_sim_data(Dict(:k => nothing); dry_run = true) == [a]
+    src = mktempdir()
+    foreach(f -> cp(f, joinpath(src, basename(f))), (a, b))
+    st_fresh()
+    @test last.(import_sim_data(src; filter_pairs = Dict(:k => nothing))) == [st_name(st_params(nothing))]
+    @test delete_sim_data(Dict(:k => nothing)) == [st_name(st_params(nothing))]
+end
+
 @testset "Import: the source is only read, and lies outside the data folder" begin
     dir = st_fresh()
     stored = st_save(st_params("stored"), 1)
