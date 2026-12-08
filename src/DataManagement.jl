@@ -190,6 +190,7 @@ function import_sim_data(source::AbstractString; filter_pairs = nothing, remove_
     remove = Set(Symbol.(remove_keys))
     filter_pairs === nothing || (filter_pairs = collect(filter_pairs))   # (read for every file: a one-pass iterator once)
     imported, skipped, failed = Pair{String, String}[], String[], String[]
+    duplicates = String[]   # (sources with the parameters of an earlier source of this call)
     sources = Dict{String, String}()   # destination => the source imported to it here
     for src in paths
         # (the filter on the lightweight parameters: the dataset of a run it excludes isn't loaded)
@@ -209,7 +210,7 @@ function import_sim_data(source::AbstractString; filter_pairs = nothing, remove_
         dest = _hash_path(calculate_hash(params), dir)
         if haskey(sources, dest)
             @warn "Not imported: $src holds the parameters of $(sources[dest]), imported before"
-            push!(skipped, src); continue
+            push!(duplicates, src); continue
         end
         state = _file_state(dest, params)
         if state in (:other, :unreadable, :format)
@@ -271,6 +272,7 @@ function import_sim_data(source::AbstractString; filter_pairs = nothing, remove_
     end
     @info "Imported $(length(imported)) run(s) into $dir" *
           (isempty(skipped) ? "" : "; $(length(skipped)) skipped (stored already)") *
+          (isempty(duplicates) ? "" : "; $(length(duplicates)) duplicate source(s) (the parameters of an earlier source)") *
           (isempty(failed) ? "" : "; $(length(failed)) file(s) not imported (see above)")
     return imported
 end
