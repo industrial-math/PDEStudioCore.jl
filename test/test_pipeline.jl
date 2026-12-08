@@ -428,3 +428,19 @@ using .ResolveSub: sub_solver
                               reference = :delete_sim_data)
     @test (@test_logs (:warn, r"imported names are not accepted") PDEStudioCore.resolve_dynamic_function(config.reference)) === nothing
 end
+
+# --- solvers of the pipeline fixes (top level so they resolve by name) ---
+function conv_result_solver(p)
+    x = collect(range(0.0, 1.0, length = 21)); t = [0.0, 0.5, 1.0]
+    return resample_eulerian(create_sim_data(x, [sin(xi) + tj for xi in x, tj in t], t, p), (11, 3))
+end
+
+@testset "A solver result made by a conversion is stored as a native run" begin
+    set_save_path!(mktempdir())
+    p = Dict(:N => 21, :sim_func_name => :conv_result_solver)
+    run_all_simulations(SimulationConfig(p))
+    d = load_sim_data(p)
+    @test !haskey(d.metadata, :derived)
+    calculate_all_stats!(d)   # (the registered statistics: saved, not refused as a conversion's)
+    @test length(PDEStudioCore._stored_stat_keys(PDEStudioCore._find_file(p))) > 1
+end

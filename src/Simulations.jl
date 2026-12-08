@@ -314,6 +314,7 @@ function run_smart_simulation(sim_func, params::AbstractDict; force_overwrite::B
     md[:provenance] = _provenance(solver = sim_func, wall_time = wall_time)
     delete!(md, :postprocessed)
     delete!(md, :stat_records)   # (the solver's output: its statistics are the simulation layer's)
+    delete!(md, :derived)        # (a result made by a conversion is the task's native run)
     _save_sim_data(sim_data, true, false, Dict{String, Any}())
     return sim_data
 end
