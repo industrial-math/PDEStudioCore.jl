@@ -126,7 +126,7 @@ Each file contains:
 
 Other entries (e.g. written with JLD2 directly) are kept when the data is rewritten; if one of them can't be copied, the rewrite fails and the file stays as it was.
 
-The **format version** is 3 for files written by PDEStudioCore 0.5 and later; [`import_sim_data`](@ref) refuses files of earlier layouts (0.4).
+The **format version** is 4 for files written by PDEStudioCore 0.10 and later (3 for 0.5 to 0.9); [`import_sim_data`](@ref) refuses files of other formats.
 
 
 Writes are atomic: a file is written to a temporary path and renamed into place, so an interrupted run never corrupts existing data, and rewriting the data does not grow the file. This includes the bookkeeping entries of the statistics pass and cached conversions: they are written into a copy of the file that then replaces it (a changed bookkeeping entry grows the file by about its own size, a few hundred bytes to a few kB). When the data itself is rewritten, the other entries are loaded and stored again: load the packages that define the types of entries you stored yourself first, otherwise they are kept as JLD2's reconstructions (with a warning). Writers in several processes are not coordinated: if two of them rewrite the same file at once, the last rename wins. Rewriting the raw data drops stale conversion caches but keeps any other entries (including groups) you stored yourself.
