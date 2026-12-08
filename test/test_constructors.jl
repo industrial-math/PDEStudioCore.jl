@@ -137,3 +137,19 @@ end
     @test create_sim_data([[SVector(NaN)], [SVector(1.0)]], [[1.0], [2.0]], [0.0, 1.0], Dict(:a => 3)) isa LSimData
     @test create_sim_data([0.0, 0.5, 1.0], [1.0, NaN, 3.0], Dict(:a => 4)) isa ESimData
 end
+
+@testset "Coordinate arrays must be an ndgrid tensor grid" begin
+    x = [0.0, 0.5, 1.0]; y = [0.0, 1.0, 2.0]
+    xg = [x[i] + 0.25 * y[j] for i in 1:3, j in 1:3]   # sheared
+    yg = [y[j] for i in 1:3, j in 1:3]
+    @test_throws r"ndgrid tensor grid .*grid\[i, j\] == x\[i\]" create_sim_data((xg, yg), [xg[i, j] for i in 1:3, j in 1:3], Dict(:a => 1))
+    # a tensor grid, also built with round-off, is accepted and gives the axes
+    xt = [x[i] * (1 + 1e-13) for i in 1:3, j in 1:3]
+    d = create_sim_data((xt, yg), [x[i] + y[j] for i in 1:3, j in 1:3], Dict(:a => 2))
+    @test d.axes[1] ≈ x && d.axes[2] ≈ y
+    xe = [(0.1 * i) + (0.2 * j) - 0.2 * j for i in 1:3, j in 1:3]
+    @test create_sim_data((xe, yg), ones(3, 3), Dict(:a => 3)) isa ESimData
+    # the meshgrid (transposed) message stays
+    @test_throws r"ndgrid order" create_sim_data(([x[j] for i in 1:3, j in 1:3], [y[i] for i in 1:3, j in 1:3]), ones(3, 3), Dict(:a => 4))
+    @test_throws r"does not vary along dimension 1" create_sim_data((yg, xg), ones(3, 3), Dict(:a => 5))
+end
