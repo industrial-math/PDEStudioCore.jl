@@ -303,7 +303,14 @@ function run_smart_simulation(sim_func, params::AbstractDict; force_overwrite::B
     (sim_data === nothing || sim_data isa NoSimData) && return NoSimData()
     sim_data isa AbstractSimData || throw(ArgumentError(
         "the solver must return an AbstractSimData (see `create_sim_data`), got $(typeof(sim_data))"))
-    if _param_hash(sim_data.params) != _param_hash(task_params)
+    # (parameters that aren't valid ones, e.g. a closure the solver added, differ from the task's by definition)
+    same_params = try
+        _param_hash(sim_data.params) == _param_hash(task_params)
+    catch e
+        e isa InterruptException && rethrow()
+        false
+    end
+    if !same_params
         @warn "The solver returned data whose parameters differ from the task parameters; " *
               "storing it under the task parameters so that it can be found again."
         empty!(sim_data.params)

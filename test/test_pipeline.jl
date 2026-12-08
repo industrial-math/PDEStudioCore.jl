@@ -444,3 +444,19 @@ end
     calculate_all_stats!(d)   # (the registered statistics: saved, not refused as a conversion's)
     @test length(PDEStudioCore._stored_stat_keys(PDEStudioCore._find_file(p))) > 1
 end
+
+function adds_closure_solver(p)
+    x = [0.0, 0.5, 1.0]
+    q = copy(p)
+    q[:helper] = x -> 2x          # not a data value: can't be hashed
+    q[:small] = Int32(3)
+    return create_sim_data(x, x .+ p[:N], q)
+end
+
+@testset "A solver adding non-data values to its parameters: the result is stored under the task parameters" begin
+    set_save_path!(mktempdir())
+    p = Dict(:N => 3, :sim_func_name => :adds_closure_solver)
+    r = @test_logs (:warn, r"differ from the task parameters") match_mode = :any run_all_simulations(SimulationConfig(p))
+    @test isempty(r.failed) && r.ran == [p]
+    @test does_sim_data_exist(p) && load_sim_data(p).params[:N] == 3
+end
