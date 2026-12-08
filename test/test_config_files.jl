@@ -224,6 +224,20 @@ PDEStudioCore.@param_struct ConfigFileWall
         @test !isdir(joinpath(out, "none"))
     end
 
+    @testset "bundle_sources: a plan that would overwrite one of its own files is refused" begin
+        root = mktempdir()
+        mkpath(joinpath(root, "fig"))
+        helper, config = joinpath(root, "params.jl"), joinpath(root, "fig", "params.jl")
+        write(helper, "# helper\n"); write(config, "# own configuration\n")
+        @test_throws ArgumentError bundle_sources([helper, config], joinpath(root, "fig"))
+        @test read(config, String) == "# own configuration\n" && read(helper, String) == "# helper\n"
+        @test !isdir(joinpath(root, "fig", "fig"))                                   # (nothing was written)
+        # an extra file is protected, too; the bundle in place (same files, same folder) stays allowed
+        @test_throws ArgumentError bundle_sources([config], joinpath(root, "fig"); extra = [helper])
+        @test read(config, String) == "# own configuration\n"
+        @test bundle_sources([config], joinpath(root, "fig")).sources == ["params.jl"]
+    end
+
     @testset "bundle_digest: what identifies a bundle" begin
         dir, out = mktempdir(), mktempdir()
         cfg = write_config(dir)

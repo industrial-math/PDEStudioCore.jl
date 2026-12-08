@@ -330,16 +330,25 @@ Returns the paths of the copies relative to `dir` (with `/` between folders, on 
 given, the configuration's own file last (`joinpath.(dir, …)` are the sources of the bundle), and the `extra` files
 that aren't sources.
 
-Files that are in place already are left as they are, other files in `dir` too. A file that doesn't exist, or files
-on different drives, are an `ArgumentError`. Data files the code reads are not part of a bundle. See
+Files that are in place already are left as they are, other files in `dir` too. A file that doesn't exist, files
+on different drives, and a bundle that would overwrite one of its own files (a copy lands on another source or extra
+file, e.g. `dir` inside the sources' folder) are an `ArgumentError`; nothing is written then. Data files the code reads are not part of a bundle. See
 [`bundle_digest`](@ref) for what identifies a bundle.
 """
 function bundle_sources(sources::AbstractVector{<:AbstractString}, dir::AbstractString;
                         extra::AbstractVector{<:AbstractString} = String[])
     isempty(sources) && return (sources = String[], extra = String[])
     plan = _bundle_plan(sources, extra)
-    for (file, name) in zip([plan.sources; plan.extra], [plan.source_names; plan.extra_names])
-        target = joinpath(abspath(dir), split(name, '/')...)
+    files = [plan.sources; plan.extra]
+    names = [plan.source_names; plan.extra_names]
+    targets = [joinpath(abspath(dir), split(name, '/')...) for name in names]
+    # (a copy must not overwrite another file of the plan, which would then be copied from its overwritten content)
+    for (i, target) in enumerate(targets), (j, other) in enumerate(files)
+        i != j && _same_file(target, other) &&
+            throw(ArgumentError("the copy of $(files[i]) would overwrite the source file $other (the folder $dir " *
+                                "lies inside the folder of the sources): bundle into a folder outside of it"))
+    end
+    for (file, target) in zip(files, targets)
         mkpath(dirname(target))
         # (a symlinked source is copied as a file: the bundle must not follow later edits)
         (ispath(target) && samefile(file, target)) || cp(file, target; force = true, follow_symlinks = true)
