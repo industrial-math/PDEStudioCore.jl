@@ -230,6 +230,7 @@ function generate_tasks(config::SimulationConfig)
     tasks = ParamDict[]
     seen = Dict{String, ParamDict}()
     used = Set{Symbol}()
+    used_parts = Set{Symbol}()   # (the parameters of joint keys, and the ordinary keys, some active method has)
     for method in methods
         base = method === nothing ? copy(config.shared) : assemble_params(config.shared, config.methods, method)
         ignore = method === nothing ? Symbol[] : get_ignore_keys(config.methods, method)
@@ -238,7 +239,7 @@ function generate_tasks(config::SimulationConfig)
             parts = haskey(base, k) ? nothing : _joint_parts(k)
             for pk in something(parts, [k])   # (a joint key is used if one of its parameters is)
                 base_key, _ = haskey(base, pk) ? (pk, nothing) : _split_varied_key(pk)
-                (haskey(base, base_key) && !(pk in ignore) && !(base_key in ignore)) && (push!(used, k); break)
+                (haskey(base, base_key) && !(pk in ignore) && !(base_key in ignore)) && (push!(used, k); push!(used_parts, pk))
             end
         end
         method_tasks, _ = generate_method_tasks(base, vkeys, vvals; ignore_keys = ignore)
@@ -255,7 +256,14 @@ function generate_tasks(config::SimulationConfig)
         end
     end
     for k in vkeys
-        k in used || @warn "Varied parameter :$k does not appear in the parameters of any active method and is ignored."
+        k in used || (@warn "Varied parameter :$k does not appear in the parameters of any active method and is ignored."; continue)
+        k in used_parts && continue   # (a key a method has itself, with an '&' in its name)
+        parts = _joint_parts(k)   # (a misspelled part of a joint key is dropped from every task: the same warning)
+        parts === nothing && continue
+        for pk in parts
+            pk in used_parts || @warn "Varied parameter :$pk (a part of the joint sweep :$k) does not appear in the " *
+                                      "parameters of any active method and is ignored."
+        end
     end
     return tasks
 end

@@ -460,3 +460,13 @@ end
     @test isempty(r.failed) && r.ran == [p]
     @test does_sim_data_exist(p) && load_sim_data(p).params[:N] == 3
 end
+
+@testset "A misspelled part of a joint sweep is warned about" begin
+    shared = Dict(:N => 40, :cell => 0.1, :sim_func_name => :advection_solver_1d)
+    c = SimulationConfig(shared; varied = create_varied_dict(joint_sweep(:N => [40, 80], :cel => [0.15, 0.1])))
+    ts = @test_logs (:warn, r"Varied parameter :cel .*joint sweep.*does not appear in the parameters of any active method and is ignored") generate_tasks(c)
+    @test [t[:N] for t in ts] == [40, 80] && all(t -> t[:cell] == 0.1, ts)   # (the tasks are as before)
+    # all parts present: no warning
+    ok = SimulationConfig(shared; varied = create_varied_dict(joint_sweep(:N => [40, 80], :cell => [0.15, 0.1])))
+    @test_logs generate_tasks(ok)
+end
