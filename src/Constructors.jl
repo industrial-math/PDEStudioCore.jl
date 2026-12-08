@@ -95,6 +95,7 @@ function _finish_eulerian(axes_in::Tuple, sol::Array{SVector{M, T}, D}, params::
                           time_dim::Union{Nothing, Symbol}, mins_in::Tuple, maxs_in::Tuple) where {M, T, D}
     axes = ntuple(d -> collect(T, axes_in[d]), Val(D))
     for d in 1:D
+        all(isfinite, axes[d]) || throw(ArgumentError("axis :$(dim_keys[d]) must be finite (no NaN or Inf)"))
         issorted(axes[d]) || throw(ArgumentError("axis :$(dim_keys[d]) must be sorted in increasing order"))
     end
     mins = SVector{D, T}(ntuple(d -> mins_in[d] === nothing ? first(axes[d]) : T(mins_in[d]), Val(D)))
@@ -121,7 +122,8 @@ registry is copied into the dataset and `:Solution` is coupled to `u` automatica
 - `u`: an array with one dimension per spatial axis (plus a trailing time dimension when `t` is
   given) whose elements are `SVector`s, numbers (a scalar field) or vectors. A numeric array with one
   *extra* trailing dimension is read as components-last (`u[i, j, n, c]`).
-- `t`: the time vector (time is always the last axis).
+- `t`: the time vector (time is always the last axis). Axes and times must be finite and sorted; NaN positions of
+  particles and NaN values of the solution are allowed.
 
 # Lagrangian input
 - `x`: particle positions, `Vector{Vector{SVector{DS}}}` (one vector per time step) or a single
@@ -207,6 +209,7 @@ function _create_lagrangian(x::AbstractVector, u::AbstractVector, t::AbstractVec
     xx = Vector{SVector{DS, T}}[convert(Vector{SVector{DS, T}}, step) for step in x]
     uu = _pack_particles(u, Eu, T)
     tt = collect(T, t)
+    all(isfinite, tt) || throw(ArgumentError("the time vector must be finite (no NaN or Inf)"))
     issorted(tt) || throw(ArgumentError("the time vector must be sorted in increasing order"))
     dim_keys = time_dim === nothing ? space_keys : (space_keys..., time_dim)
     return _build_lsimdata(xx, uu, tt, params, dim_keys, time_dim, xmins, xmaxs, tmin, tmax)

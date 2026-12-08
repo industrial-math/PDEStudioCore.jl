@@ -126,3 +126,14 @@ end
     @test haskey(sim_2d.stats, :Solution)
     @test sim_2d.stats[:Solution] === sim_2d.u
 end
+
+@testset "Axes and times must be finite (NaN is not caught by the sorted check)" begin
+    for ax in ([NaN, 0.5, 1.0], [0.0, NaN, 1.0], [0.0, 0.5, NaN], [0.0, 0.5, Inf])
+        @test_throws ArgumentError("axis :x must be finite (no NaN or Inf)") create_sim_data(ax, [1.0, 2.0, 3.0], Dict(:a => 1))
+    end
+    @test_throws r"axis :t must be finite" create_sim_data([0.0, 0.5, 1.0], [1.0 1.0; 2.0 2.0; 3.0 3.0], [0.0, NaN], Dict(:a => 1))
+    @test_throws r"time vector must be finite" create_sim_data([[SVector(0.0)], [SVector(1.0)]], [[1.0], [2.0]], [0.0, NaN], Dict(:a => 2))
+    # NaN particle positions and field values stay allowed
+    @test create_sim_data([[SVector(NaN)], [SVector(1.0)]], [[1.0], [2.0]], [0.0, 1.0], Dict(:a => 3)) isa LSimData
+    @test create_sim_data([0.0, 0.5, 1.0], [1.0, NaN, 3.0], Dict(:a => 4)) isa ESimData
+end
