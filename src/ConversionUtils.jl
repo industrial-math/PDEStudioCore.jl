@@ -39,7 +39,8 @@ end
 
 Internal, multithreaded inverse-distance scatter of the particles (and particle field statistics)
 of the native time steps `steps` onto a structured grid. Output slice `k` receives step `steps[k]`.
-Cells that receive no particle within the smoothing radius are set to `NaN`. The weights are `1 / max(d²/r², 1e-12)`
+Cells that receive no particle within the smoothing radius are set to `NaN`; the radius of each slice comes from the
+particle count of its own snapshot. The weights are `1 / max(d²/r², 1e-12)`
 (`d` the distance, `r` the smoothing radius), accumulated in the element type of `w_out` (at least `Float32`, see
 `convert_to_eulerian`), as are positions, spacings and distances: a particle on a grid node dominates it without an
 infinite weight, and squared distances don't overflow, also for `Float16` data.
@@ -53,18 +54,21 @@ function interpolate_to_grid!(::Val{:scatter}, u_out::AbstractArray, w_out::Abst
     mins, dx = SVector{DS, A}(s_mins), SVector{DS, A}(s_dx)
     inv_dx = one(A) ./ dx
 
-    # Smoothing radius: 1.5x the larger of the grid spacing and the mean particle spacing.
-    np0 = max(1, length(ldata.x[first(steps)]))
-    pts_per_dim = max(1.0, np0^(1 / DS) - 1.0)
-    particle_spacing = (SVector{DS, A}(s_maxs) .- mins) ./ A(pts_per_dim)
-    effective = max.(dx, particle_spacing)
-    radius2 = (norm(effective) * A(1.5))^2
-    rad_idx = sqrt(radius2) .* inv_dx
+    extent = SVector{DS, A}(s_maxs) .- mins
+    # Smoothing radius of a snapshot of `np` particles: 1.5x the larger of the grid spacing and the mean particle
+    # spacing (the particle counts may differ between snapshots).
+    function radius2_of(np)
+        pts_per_dim = max(1.0, max(1, np)^(1 / DS) - 1.0)
+        effective = max.(dx, extent ./ A(pts_per_dim))
+        return (norm(effective) * A(1.5))^2
+    end
 
     Threads.@threads for k in eachindex(steps)
         n = steps[k]
         x_step = ldata.x[n]
         u_step = ldata.u[n]
+        radius2 = radius2_of(length(x_step))
+        rad_idx = sqrt(radius2) .* inv_dx
         @inbounds for p in eachindex(x_step)
             pos = SVector{DS, A}(x_step[p])
             all(isfinite, pos) || continue

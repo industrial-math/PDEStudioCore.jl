@@ -213,6 +213,21 @@ PARAMS_CONV = create_param_dict(:N => 40, :scheme => "upwind", :cfl => 0.5, :tes
         @test [isnan(first(w)) for w in r3.u] == [2 <= i <= 4 && 2 <= j <= 4 for i in 1:7, j in 1:7]   # 9 of 49
         @test first(r3.u[5, 1]) == 2 && first(r3.u[1, 5]) == 20 && first(r3.u[6, 6]) ≈ 27.5
     end
+
+    @testset "The scatter radius of each time slice comes from its own snapshot" begin
+        g = range(0.0, 1.0, length = 40)
+        pts = vec([SVector(a, b) for a in g, b in g])
+        stepf(p) = p[1] < 0.5 ? 0.0 : 1.0
+        corners = [SVector(0.0, 0.0), SVector(1.0, 0.0), SVector(0.0, 1.0), SVector(1.0, 1.0)]
+        t = [0.0, 1.0]
+        la = create_sim_data([pts, pts], [stepf.(pts), stepf.(pts)], t, create_param_dict(:case => "radius-A"))
+        lb = create_sim_data([corners, pts], [stepf.(corners), stepf.(pts)], t, create_param_dict(:case => "radius-B"))
+        ea, eb = convert_to_eulerian(la, (33, 33, 2)), convert_to_eulerian(lb, (33, 33, 2))
+        # the t = 1 slice is the same whatever the particle count at t = 0
+        @test isequal(ea.u[:, :, 2], eb.u[:, :, 2])
+        @test first(eb.u[1, 17, 2]) == 0 && first(eb.u[33, 17, 2]) == 1
+    end
+
 end
 
 @testset "Data health checking" begin
