@@ -142,7 +142,7 @@ load_sim_data(params, :lagrangian)            # particles
 enable_cache!(true)                           # store conversions in the file
 ```
 
-- **Eulerian → Eulerian** ([`resample_eulerian`](@ref)): linear interpolation in space, nearest-neighbour in time (no cross-fading of snapshots); statistics are resampled along the dimensions they keep. Axes whose resolution does not change (e.g. adaptive time steps) are kept as they are.
+- **Eulerian → Eulerian** ([`resample_eulerian`](@ref)): linear interpolation in space, nearest-neighbour in time (no cross-fading of snapshots); statistics are resampled along the dimensions they keep. Axes whose resolution does not change (e.g. adaptive time steps) are kept as they are, and the values along them too. A new node on an old node takes its value, so a `NaN` node only reaches the new nodes whose interpolation uses it.
 - **Lagrangian → Eulerian** ([`convert_to_eulerian`](@ref)): inverse-distance scatter of particles and per-particle statistics; empty cells become `NaN`. Output times take the nearest recorded snapshot. The scatter accumulates in at least `Float64` with weights of up to `1e12` (a particle on a node), so values up to about `1e296` in magnitude are converted (values near `floatmax` aren't supported).
 - **Eulerian → Lagrangian** ([`convert_to_lagrangian`](@ref)): grid nodes become stationary particles (sharing one position vector); fields become per-particle statistics.
 

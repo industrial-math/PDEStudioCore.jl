@@ -193,6 +193,26 @@ PARAMS_CONV = create_param_dict(:N => 40, :scheme => "upwind", :cfl => 0.5, :tes
         @test size(R.u) == (11, 9) && R.u[1, 1] ≈ s.u[1, 1] && R.u[end, end] ≈ s.u[end, end]
         @test resample_eulerian(s, (6, 5)) === s
     end
+
+    @testset "Resampling doesn't spread a NaN node to nodes it doesn't touch" begin
+        x = collect(0.0:4.0)
+        v = [1.0, NaN, 3.0, 4.0, 5.0]
+        s = create_sim_data(x, [SVector(a + ti) for a in v, ti in (0.0, 1.0)], [0.0, 1.0], create_param_dict(:case => "nan-resample"))
+        add_stat!(s, :profile, [SVector(a) for a in v], :x)
+        r = resample_eulerian(s, (9, 2))
+        # new nodes on old nodes keep their values; only the nodes inside a cell with the NaN node are NaN
+        expected = [1.0, NaN, NaN, NaN, 3.0, 3.5, 4.0, 4.5, 5.0]
+        @test isequal(first.(r.u[:, 1]), expected) && isequal(first.(r.stats[:profile]), expected)
+        # an axis whose resolution doesn't change is an exact copy along it
+        r2 = resample_eulerian(s, (5, 3))
+        @test isequal(r2.u[:, 1], s.u[:, 1]) && isequal(r2.u[:, 3], s.u[:, 2])
+        xs = collect(0.0:3.0)
+        u = [SVector(i == 2 && j == 2 ? NaN : xi + 10yj) for (i, xi) in enumerate(xs), (j, yj) in enumerate(xs)]
+        s2 = create_sim_data((xs, xs), u, create_param_dict(:case => "nan-resample-2d"))
+        r3 = resample_eulerian(s2, (7, 7))
+        @test [isnan(first(w)) for w in r3.u] == [2 <= i <= 4 && 2 <= j <= 4 for i in 1:7, j in 1:7]   # 9 of 49
+        @test first(r3.u[5, 1]) == 2 && first(r3.u[1, 5]) == 20 && first(r3.u[6, 6]) ≈ 27.5
+    end
 end
 
 @testset "Data health checking" begin
