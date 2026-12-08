@@ -7,12 +7,12 @@
 # ------------------------------------------------------------------------------
 
 # Values `val2str` writes without their type: `Float32`/`Float16` numbers (as `1.5`, read back as `Float64`) and static
-# vectors (as `Float64[…]`, read back as `Vector`), also inside tuples, untyped vectors and dictionaries; and values
+# vectors (as `Float64[…]`, read back as `Vector`), also inside tuples, untyped arrays and dictionaries; and values
 # it writes as something else: pairs (as `Pair(first=…, second=…)`), and `nothing` and `missing` inside a container
 # (as the types `Nothing`, `Missing`).
 _needs_literal(v) = v isa Union{Float32, Float16} || v isa SVector ||
                     v isa Pair || (v isa Tuple && any(_needs_literal_inside, v)) ||
-                    (v isa AbstractVector && ((!isconcretetype(eltype(v)) && any(_needs_literal, v)) || any(_literal_inside, v))) ||
+                    (v isa AbstractArray && ((!isconcretetype(eltype(v)) && any(_needs_literal, v)) || any(_literal_inside, v))) ||
                     (v isa AbstractDict && any(p -> _needs_literal_inside(p.first) || _needs_literal_inside(p.second), v))
 _literal_inside(x) = x === nothing || x === missing || x isa Pair
 _needs_literal_inside(x) = _literal_inside(x) || _needs_literal(x)
@@ -35,7 +35,8 @@ function _literal_text(v)
     elements = join(map(_literal_text, collect(v)), ", ")
     v isa SVector && return "SA{$(eltype(v))}[$elements]"
     v isa Tuple && return length(v) == 1 ? "($elements,)" : "($elements)"
-    return (eltype(v) === Any ? "Any" : string(eltype(v))) * "[$elements]"
+    typed = (eltype(v) === Any ? "Any" : string(eltype(v))) * "[$elements]"
+    return ndims(v) == 1 ? typed : "reshape($typed, $(val2str(size(v))))"   # (as `val2str` writes an array)
 end
 
 """
@@ -46,7 +47,7 @@ The text of the parameter value `v` for a file of values (a CSV cell, a line of 
 hash is made of) loses the type or writes another value, the literal keeps it:
 
 - `Float32` / `Float16` numbers and static vectors are written with their type (`1.5f0`, `SA{Float64}[1.0, 2.0]`),
-  also inside tuples, untyped vectors and dictionaries;
+  also inside tuples, untyped arrays and dictionaries;
 - pairs are written as `:a => 1`, and `nothing` and `missing` as they are, also inside a container;
 - text is written as it is where it reads back as itself, and quoted otherwise (`"1e3"`, `"Float64"`, `" padded "`).
 

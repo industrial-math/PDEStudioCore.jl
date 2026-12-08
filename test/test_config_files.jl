@@ -35,6 +35,20 @@ PDEStudioCore.@param_struct ConfigFileWall
         @test param_literal(ConfigFileWall(1)) == val2str(ConfigFileWall(1)) == "ConfigFileWall(id=1)"
     end
 
+    @testset "param_literal: arrays with an untyped element type keep their element types" begin
+        sv = SVector(1.0, 2.0)
+        data = Any[Any[0.1f0 1; 2 3], reshape(Any[sv, 1, 2, 3], 2, 2), reshape(Any[1.5f0, "a", nothing, 2], 2, 1, 2),
+                   (Any[0.1f0 1],), Dict(:m => Any[0.1f0 1]), Any[Any[0.1f0 1]], Dict(:a => [sv sv]),
+                   reshape(Any[Float16(1), 2], 1, 2), [1.0f0 2.0f0; 3.0f0 4.0f0], Dict(sv => 1)]
+        eltypes(v) = v isa Dict ? Any[eltypes(k) => eltypes(x) for (k, x) in v] : v isa Tuple ? map(eltypes, v) :
+                     v isa AbstractArray ? (size(v), map(typeof, vec(v))) : typeof(v)
+        for v in data
+            back = str2val(param_literal(v))
+            @test isequal(back, v) && typeof(back) == typeof(v) && isequal(eltypes(back), eltypes(v))
+            @test !is_param_object(v)
+        end
+    end
+
     body = "SimulationConfig(create_param_dict(:N => 12, :sim_func_name => :upwind_solver), " *
            "create_method_dict(:m => create_param_dict()), [:m])"
 
