@@ -166,4 +166,8 @@ end
     # without a collision the keys are as before
     @test get_clean_params(Dict{Any, Any}("N" => 1, :M => 2)) == ParamDict(:N => 1, :M => 2)
     @test create_varied_dict("N" => 1:2, :M => [3])[:N] == [1, 2]
+    # the same key given again replaces the earlier value, as in a Dict (defaults..., then an override)
+    defaults = create_param_dict(:N => 1, :cfl => 0.5)
+    @test create_param_dict(defaults..., :N => 5) == ParamDict(:N => 5, :cfl => 0.5)
+    @test create_varied_dict(:N => [1], :N => [2, 3])[:N] == [2, 3]
 end

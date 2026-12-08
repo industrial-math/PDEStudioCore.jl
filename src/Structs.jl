@@ -58,11 +58,12 @@ get_target_module() = _TARGET_MODULE[]
 # --- Dictionary creators ---
 # ==============================================================================
 
-# The Symbol of key `k`; two keys that are the same Symbol (`"N"` and `:N`) would be one entry, with one of the
-# values lost depending on the order: an error naming the key (`seen`: the keys met so far)
+# The Symbol of key `k`; two different keys that are the same Symbol (`"N"` and `:N`) would be one entry, with one of
+# the values lost depending on the order of the dictionary: an error naming the key (`seen`: the keys met so far).
+# The same key given again (`create_param_dict(defaults..., :N => 5)`) replaces the earlier value, as in a `Dict`.
 function _note_key!(seen::AbstractDict{Symbol}, k)
     s = Symbol(k)
-    haskey(seen, s) && throw(ArgumentError(
+    haskey(seen, s) && !isequal(seen[s], k) && throw(ArgumentError(
         "the keys $(repr(seen[s])) and $(repr(k)) are the same parameter :$s; give it once"))
     seen[s] = k
     return s
