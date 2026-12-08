@@ -457,7 +457,8 @@ _normalize_param(v::Union{Nothing, Missing}) = v  # would otherwise become the t
 _normalize_param(v) = str2val(val2str(v))
 function _normalize_params(params)
     foreach(((k, v),) -> _check_param(v, ":$k"; top = true), params)
-    return ParamDict(Symbol(k) => _normalize_param(v) for (k, v) in params)
+    seen = Dict{Symbol, Any}()
+    return ParamDict(_note_key!(seen, k) => _normalize_param(v) for (k, v) in params)   # (one entry per Symbol)
 end
 
 # --- What may be a parameter value ----------------------------------------------------------------------------------

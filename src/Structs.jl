@@ -58,7 +58,20 @@ get_target_module() = _TARGET_MODULE[]
 # --- Dictionary creators ---
 # ==============================================================================
 
-_to_paramdict(d) = ParamDict(Symbol(k) => v for (k, v) in d)
+# The Symbol of key `k`; two keys that are the same Symbol (`"N"` and `:N`) would be one entry, with one of the
+# values lost depending on the order: an error naming the key (`seen`: the keys met so far)
+function _note_key!(seen::AbstractDict{Symbol}, k)
+    s = Symbol(k)
+    haskey(seen, s) && throw(ArgumentError(
+        "the keys $(repr(seen[s])) and $(repr(k)) are the same parameter :$s; give it once"))
+    seen[s] = k
+    return s
+end
+
+function _to_paramdict(d)
+    seen = Dict{Symbol, Any}()
+    return ParamDict(_note_key!(seen, k) => v for (k, v) in d)
+end
 
 """
     create_param_dict(kv...)
@@ -90,10 +103,11 @@ create_varied_dict() = VariedDict()
 
 function _to_varieddict(kv)
     out = VariedDict()
+    seen = Dict{Symbol, Any}()
     for (k, v) in kv
         v isa AbstractVector || throw(ArgumentError(
             "the swept values of :$k must be a vector (or range), got $(typeof(v))"))
-        out[Symbol(k)] = collect(v)
+        out[_note_key!(seen, k)] = collect(v)
     end
     return out
 end

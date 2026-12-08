@@ -153,3 +153,17 @@ end
     @test_throws r"ndgrid order" create_sim_data(([x[j] for i in 1:3, j in 1:3], [y[i] for i in 1:3, j in 1:3]), ones(3, 3), Dict(:a => 4))
     @test_throws r"does not vary along dimension 1" create_sim_data((yg, xg), ones(3, 3), Dict(:a => 5))
 end
+
+@testset "A String and a Symbol key of the same name are an error, not a silent choice" begin
+    d = Dict{Any, Any}("N" => 1, :N => 2)
+    @test_throws r"same parameter :N" get_clean_params(d)
+    @test_throws r"same parameter :N" calculate_hash(d)
+    @test_throws r"same parameter :N" create_param_dict("N" => 1, :N => 2)
+    @test_throws r"same parameter :N" create_param_dict(:N => 2, "N" => 1)
+    @test_throws r"same parameter :N" create_method_dict(:m => d)
+    @test_throws r"same parameter :N" create_varied_dict("N" => [1], :N => [2])
+    @test_throws r"same parameter :N" SimulationConfig(d)
+    # without a collision the keys are as before
+    @test get_clean_params(Dict{Any, Any}("N" => 1, :M => 2)) == ParamDict(:N => 1, :M => 2)
+    @test create_varied_dict("N" => 1:2, :M => [3])[:N] == [1, 2]
+end
