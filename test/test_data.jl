@@ -228,6 +228,24 @@ PARAMS_CONV = create_param_dict(:N => 40, :scheme => "upwind", :cfl => 0.5, :tes
         @test first(eb.u[1, 17, 2]) == 0 && first(eb.u[33, 17, 2]) == 1
     end
 
+    @testset "A scatter axis with one node adds no length to the radius" begin
+        N, M = 100, 73
+        xs = [(p - 0.5) / N for p in 1:N]
+        t = [0.0, 1.0]
+        # the same particles as 1-D data and on the line y = 0 of a plane (no extent in y: resolution 1 there)
+        line(xv, f, case) = (create_sim_data([[SVector(x) for x in xv] for _ in t], [f.(xv) for _ in t], t,
+                                             create_param_dict(:case => case)),
+                             create_sim_data([[SVector(x, 0.0) for x in xv] for _ in t], [f.(xv) for _ in t], t,
+                                             create_param_dict(:case => case * "-2d")))
+        l1, l2 = line(xs, x -> x < 0.5 ? 0.0 : 1.0, "singleton-step")
+        v1 = first.(convert_to_eulerian(l1, (M, 2)).u[:, 1])
+        v2 = first.(convert_to_eulerian(l2, (M, 1, 2)).u[:, 1, 1])
+        @test v2 ≈ v1
+        g1, g2 = line([x for x in xs if !(0.3 < x < 0.7)], x -> 1.0, "singleton-gap")   # a gap without particles
+        n1 = count(isnan, first.(convert_to_eulerian(g1, (M, 2)).u[:, 1]))
+        n2 = count(isnan, first.(convert_to_eulerian(g2, (M, 1, 2)).u[:, 1, 1]))
+        @test n1 == 27 && n2 == n1                      # empty cells are NaN in both
+    end
 end
 
 @testset "Data health checking" begin

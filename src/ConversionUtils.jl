@@ -56,10 +56,14 @@ function interpolate_to_grid!(::Val{:scatter}, u_out::AbstractArray, w_out::Abst
 
     extent = SVector{DS, A}(s_maxs) .- mins
     # Smoothing radius of a snapshot of `np` particles: 1.5x the larger of the grid spacing and the mean particle
-    # spacing (the particle counts may differ between snapshots).
+    # spacing (the particle counts may differ between snapshots), along the axes with more than one grid node. An axis
+    # with one node has no spacing (`s_dx` holds 1 there, the integration measure): it adds no length to the radius
+    # and doesn't count as a dimension of the particle spacing.
+    spread = SVector{DS, Bool}(ntuple(d -> grid_shape[d] > 1, Val(DS)))
+    n_spread = max(1, count(spread))
     function radius2_of(np)
-        pts_per_dim = max(1.0, max(1, np)^(1 / DS) - 1.0)
-        effective = max.(dx, extent ./ A(pts_per_dim))
+        pts_per_dim = max(1.0, max(1, np)^(1 / n_spread) - 1.0)
+        effective = ifelse.(spread, max.(dx, extent ./ A(pts_per_dim)), zero(A))
         return (norm(effective) * A(1.5))^2
     end
 
@@ -80,7 +84,8 @@ function interpolate_to_grid!(::Val{:scatter}, u_out::AbstractArray, w_out::Abst
                 cell_pos = mins .+ dx .* (SVector{DS, A}(Tuple(cell)) .- one(A))
                 dist2 = sum(abs2, cell_pos .- pos)
                 dist2 <= radius2 || continue
-                w = one(A) / max(dist2 / radius2, A(1e-12))
+                # (a radius of 0 on a grid of one node: only particles on the node, with the on-node weight)
+                w = one(A) / max(radius2 > 0 ? dist2 / radius2 : zero(A), A(1e-12))
                 I = D > DS ? CartesianIndex(Tuple(cell)..., k) : cell
                 w_out[I] += w
                 u_out[I] += u_step[p] * w
