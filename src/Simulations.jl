@@ -483,8 +483,9 @@ const _RESERVED_METADATA = (:provenance, :sources, :configuration_source, :stat_
 
 # Pass 3 for one post-processor: it runs on the simulation and reference layers only (its own earlier statistics and
 # those of other post-processors are taken out while it runs), may add statistics and metadata, and must leave the
-# solution, the parameters and the statistics of those layers as they are (a statistic of an earlier version's file
-# What it added is recorded as its statistics (`:keys`); it replaces only its own (set aside before it runs).
+# solution, the parameters and the statistics of those layers as they are (it fails, and nothing is saved, if it
+# changes them). What it added is recorded as its statistics (`:keys`); it replaces only its own (set aside before it
+# runs). Returns (:missing | :skipped | :outdated | :ran | :failed, error message or nothing).
 function _post_task(params::ParamDict, post_func, (name, identity)::Pair, force::Bool, dry_run::Bool, on_changed::Symbol)
     try
         path = _find_file(params)
