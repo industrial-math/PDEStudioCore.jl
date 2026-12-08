@@ -30,12 +30,12 @@ function _literal_text(v)
     end
     if v isa AbstractDict
         entries = sort!(["$(_literal_text(k)) => $(_literal_text(x))" for (k, x) in v])
-        return "Dict{$(keytype(v)), $(valtype(v))}($(join(entries, ", ")))"
+        return "Dict{$(_type_text(keytype(v))), $(_type_text(valtype(v)))}($(join(entries, ", ")))"
     end
     elements = join(map(_literal_text, collect(v)), ", ")
-    v isa SVector && return "SA{$(eltype(v))}[$elements]"
+    v isa SVector && return "SA{$(_type_text(eltype(v)))}[$elements]"
     v isa Tuple && return length(v) == 1 ? "($elements,)" : "($elements)"
-    typed = (eltype(v) === Any ? "Any" : string(eltype(v))) * "[$elements]"
+    typed = _type_text(eltype(v)) * "[$elements]"
     return ndims(v) == 1 ? typed : "reshape($typed, $(val2str(size(v))))"   # (as `val2str` writes an array)
 end
 

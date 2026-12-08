@@ -49,6 +49,21 @@ PDEStudioCore.@param_struct ConfigFileWall
         end
     end
 
+    @testset "param_literal: type names are read back where the module isn't loaded in Main" begin
+        # (`string(T)` qualifies the names `Main` doesn't see; this runs in a session that only loads PDEStudioCore)
+        code = """
+            using PDEStudioCore
+            sv = PDEStudioCore.SVector(1.0, 2.0)
+            for v in (Dict(:a => sv), Any[sv, 1.5f0], reshape(Any[sv, 1, 2, 3], 2, 2), Dict(:a => Any[0.1f0 1]))
+                text = param_literal(v)
+                back = str2val(text)
+                println(isequal(back, v) && typeof(back) == typeof(v) && !occursin("StaticArraysCore", text))
+            end
+        """
+        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(dirname(Base.active_project())) -e $code`
+        @test split(readchomp(cmd)) == fill("true", 4)
+    end
+
     body = "SimulationConfig(create_param_dict(:N => 12, :sim_func_name => :upwind_solver), " *
            "create_method_dict(:m => create_param_dict()), [:m])"
 
