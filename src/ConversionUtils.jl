@@ -199,8 +199,8 @@ end
 # Eulerian resampling
 # ------------------------------------------------------------------------------
 
-# Whether two coordinates are equal up to a few units in the last place (round-off of the axes)
-_same_coordinate(a, b) = abs(_wide(a) - _wide(b)) <= 4 * _wide(eps(max(abs(a), abs(b))))
+# Whether two coordinates are equal up to the round-off `tol` of their axis (see `_stencil`)
+_same_coordinate(a, b, tol) = abs(_wide(a) - _wide(b)) <= tol
 
 # The stencil of the new coordinate `x` on the old knots `t`: `(i, j, w)` stands for `(1 - w)·v[i] + w·v[j]`, and for
 # `v[i]` alone when `i == j`. Linear (`linear = true`) or nearest-neighbour (ties to the later knot), flat outside the
@@ -214,8 +214,11 @@ function _stencil(t::AbstractVector, x, linear::Bool)
         k = x - t[i] < t[i + 1] - x ? i : i + 1
         return (k, k, 0.0)
     end
-    _same_coordinate(x, t[i]) && return (i, i, 0.0)
-    _same_coordinate(x, t[i + 1]) && return (i + 1, i + 1, 0.0)
+    # (a few units in the last place of the axis's largest coordinate: a knot computed as `x0 + i * dx` may be 5.6e-17
+    # where the new axis has 0)
+    tol = 4 * _wide(eps(max(abs(first(t)), abs(last(t)))))
+    _same_coordinate(x, t[i], tol) && return (i, i, 0.0)
+    _same_coordinate(x, t[i + 1], tol) && return (i + 1, i + 1, 0.0)
     return (i, i + 1, Float64((_wide(x) - _wide(t[i])) / (_wide(t[i + 1]) - _wide(t[i]))))
 end
 

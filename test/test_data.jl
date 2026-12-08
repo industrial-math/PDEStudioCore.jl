@@ -212,6 +212,12 @@ PARAMS_CONV = create_param_dict(:N => 40, :scheme => "upwind", :cfl => 0.5, :tes
         r3 = resample_eulerian(s2, (7, 7))
         @test [isnan(first(w)) for w in r3.u] == [2 <= i <= 4 && 2 <= j <= 4 for i in 1:7, j in 1:7]   # 9 of 49
         @test first(r3.u[5, 1]) == 2 && first(r3.u[1, 5]) == 20 && first(r3.u[6, 6]) ≈ 27.5
+        # a knot that is 0 up to round-off (computed as x0 + i * dx) still counts as the new node 0
+        xr = [-0.3 + i * 0.1 for i in 0:6]
+        @test xr[4] != 0 && abs(xr[4]) < 1e-15
+        s3 = create_sim_data(xr, [SVector(i == 3 ? NaN : Float64(i)) for i in 1:7], create_param_dict(:case => "nan-resample-roundoff"))
+        r4 = resample_eulerian(s3, (13,))
+        @test first(r4.u[7]) == 4 && [isnan(first(w)) for w in r4.u] == [4 <= i <= 6 for i in 1:13]
     end
 
     @testset "The scatter radius of each time slice comes from its own snapshot" begin
