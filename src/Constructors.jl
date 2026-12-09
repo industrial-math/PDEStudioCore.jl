@@ -148,7 +148,7 @@ registry is copied into the dataset and `:Solution` is coupled to `u` automatica
 - `xmins`, `xmaxs`, `tmin`, `tmax`: override the bounding box (defaults: extent of the data).
   The integration measure (`domain.spacing`) of grids is always derived from the axes themselves. Particles get the
   equivalent spacing `(V / N)^(1/DS)` of the box (volume `V`) and the largest particle count `N`; their statistics use
-  the measure of each time step, from the step's own box (the box of `xmins`/`xmaxs` where given) and particle count.
+  the box of `xmins`/`xmaxs` where given, else the box of the first time step, over the particle count of each step.
 - `metadata`: information about the run that isn't data (e.g. `Dict(:iterations => 412, :converged => true)`),
   stored in the dataset's `metadata` field (copied) and saved with it; it is not plotted.
 
@@ -246,8 +246,9 @@ function _build_lsimdata(x::Vector{Vector{SVector{DS, T}}}, u::Vector{Vector{SVe
     lo, hi = _particle_bounds(x)
     smins = ntuple(d -> xmins === nothing ? lo[d] : T(_bound(xmins, d)), Val(DS))
     smaxs = ntuple(d -> xmaxs === nothing ? hi[d] : T(_bound(xmaxs, d)), Val(DS))
-    # The spacing of the box over the largest particle count; the statistics use the measure of each time step (see
-    # `_step_domains`), which is this one where the extent and the particle count don't change
+    # The spacing of the box over the largest particle count; the statistics use the domain's box (the bounds given,
+    # else the first step's) over each step's particle count (see `_step_domains`), which is this one where the extent
+    # and the particle count don't change
     dx = _equivalent_spacing(smins, smaxs, max(1, maximum(length, x; init = 0)), T)
     s_spacing = ntuple(_ -> dx, Val(DS))
     registry = get_stat_registry()

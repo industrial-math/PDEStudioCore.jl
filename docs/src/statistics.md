@@ -99,26 +99,35 @@ On particle data, statistics can keep
 
 Other combinations are skipped for Lagrangian data.
 
-The integration measure of particle data is that of each time step: a statistic evaluated at step `n` gets a `domain`
-whose spatial spacing is the equivalent particle spacing `(V_n / N_n)^(1/DS)` along every spatial axis, so the measure
-`get_integration_measure(name, domain)` is `V_n / N_n`. `N_n` is the number of particles of step `n` with finite
-positions, `V_n` the volume of the bounding box of these positions or, for data created with `xmins`/`xmaxs`, of the box
-these bounds give (the physical domain, at every step). A box without volume (all particles on a line or a point) gives
-the spacing 1. Identical particles at a step thus get the same measure whatever they do at other steps. Where the
-extent and the particle count don't change over time (or with `xmins`/`xmaxs` and a constant particle count) the measure
-is the dataset's `domain.spacing` at every step. Notes:
+The particles of a time step share the volume of the domain equally: a statistic evaluated at step `n` gets a `domain`
+whose spatial spacing is the equivalent particle spacing `(V / N_n)^(1/DS)` along every spatial axis, so the measure
+`get_integration_measure(name, domain)` is `V / N_n`. `N_n` is the number of particles of step `n` with finite
+positions. `V` is the volume of the box that `xmins`/`xmaxs` give (the physical domain) or, without them, of the
+bounding box of the particles of the **first** time step. Identical particles at a step thus get the same measure
+whatever they do at other steps, and a field of ones has the mass `V` at every step. Where the particle count doesn't
+change over time and the particles stay in the box they start in (or with `xmins`/`xmaxs`), the measure is the
+dataset's `domain.spacing` at every step. Notes:
 
+- The box of a later step is deliberately not used: it is no measure of the domain. It grows with a numerical drift of
+  the particles (so the measure would depend on the error it weights), one stray particle spans it, and the box of a
+  rotating cloud changes with its orientation (the mass of a rigidly rotating square lattice would swing by a factor
+  of 2). A cloud that really expands or contracts needs `xmins`/`xmaxs`, or a statistic of the solver's own particle
+  volumes.
+- A first time step without volume (no particles yet, all on a line or a point) leaves the box of all time steps; a
+  box without volume gives the spacing 1.
 - The data doesn't record whether `xmins`/`xmaxs` were given: they count as given when the dataset's box differs from the
-  box of all its particles (over all time steps). Bounds equal to that box can't be told apart from none, and the steps
-  then get their own boxes.
+  box of all its particles (over all time steps). Bounds equal to that box can't be told apart from none.
+- Particles that leave (fewer particles at a later step) leave their share to the others: the measure follows the
+  count, not the loss. A loss shows in a statistic of the solver's own volumes or masses.
 - A statistic that keeps no dimension is one call over all particles and time steps, so it has one measure: that of
-  the steps where it is the same at every step, else the dataset's `domain.spacing` (the box of all steps over the
-  largest particle count) times the time spacing.
+  the time step with the most particles (every step's, where the particle count doesn't change), times the time
+  spacing.
 - Particles made from a grid ([`convert_to_lagrangian`](@ref), Lagrangian references of
   [`generate_reference_simdata`](@ref)) and datasets built with a `DomainInfo` of one's own keep their
-  `domain.spacing` at every step: the per-step measure applies where `domain.spacing` is the one
+  `domain.spacing` at every step: this measure applies where `domain.spacing` is the one
   [`create_sim_data`](@ref) gives particles.
-- Statistics of particle data stored by versions before the measure per step keep the measure of the box of all steps
+- Statistics of particle data stored by earlier versions keep their measure (the box of all time steps over the largest
+  particle count)
   until they are computed again: `run_all_simulations(config; calculate_stats = true, force_stats = true)` (or
   `calculate_all_stats!(data, ref_func; force_overwrite = true)`) recomputes them.
 

@@ -430,24 +430,30 @@ end
 # --- Lagrangian reductions ---
 # ==============================================================================
 
-# The integration measure of particle data is that of each time step: the volume V_n of the step's box over its number
-# N_n of particles with finite positions, as the equivalent spacing (V_n / N_n)^(1/DS) along every spatial axis (1 for
-# a box without volume, as in `create_sim_data`). The box is that of the step's particles, or, for data created with
-# bound overrides (`xmins`/`xmaxs`), the dataset's box (the physical domain) at every step. The data doesn't record
-# whether bounds were given: they were when the dataset's box isn't the box of all its particles (overrides equal to
-# that box can't be told apart from none; the steps get their own boxes then). Data whose spatial spacing isn't the
-# one `create_sim_data` gives particles (conversions of grids, references on a grid, a `DomainInfo` of one's own)
-# keeps its spacing at every step. Returns one domain per time step (the dataset's time spacing), the same object for
-# all where the measure is the dataset's.
+# The integration measure of particle data: the particles of a time step share the volume V of the domain equally, so
+# the measure of step n is V / N_n, as the equivalent spacing (V / N_n)^(1/DS) along every spatial axis. N_n is the
+# step's number of particles with finite positions. V is the volume of the box given with bound overrides
+# (`xmins`/`xmaxs`, the physical domain) or, without them, of the box of the first time step's particles: the box of a
+# later step is no measure of the domain (it grows with a drift of the particles, one stray particle spans it, and the
+# box of a rotating cloud changes with its orientation, by a factor of 2 for a square). A first step without volume
+# (no particles yet, all on a line or a point) leaves the dataset's box, that of all steps; a box without volume
+# gives the spacing 1, as in `create_sim_data`. The data doesn't record whether bounds were given: they were when the
+# dataset's box isn't the box of all its particles (overrides equal to that box can't be told apart from none). Data
+# whose spatial spacing isn't the one `create_sim_data` gives particles (conversions of grids, references on a grid,
+# a `DomainInfo` of one's own) keeps its spacing at every step. Returns one domain per time step (the dataset's time
+# spacing), the same object for all where the measure is the dataset's.
 function _step_domains(data::LSimData{D, DS, M, T}) where {D, DS, M, T}
     domain, x = data.domain, data.x
     smins, smaxs = ntuple(d -> domain.mins[d], Val(DS)), ntuple(d -> domain.maxs[d], Val(DS))
     dx = _equivalent_spacing(smins, smaxs, max(1, maximum(length, x; init = 0)), T)
     all(d -> domain.spacing[d] == dx, 1:DS) || return fill(domain, length(x))
     lo, hi = _particle_bounds(x)
-    given = smins != Tuple(lo) || smaxs != Tuple(hi)
+    box = (smins, smaxs)
+    if smins == Tuple(lo) && smaxs == Tuple(hi) && !isempty(x)   # (no bounds given: the box of the first time step)
+        lo1, hi1 = _particle_bounds(view(x, 1:1))
+        all(hi1 .> lo1) && (box = (Tuple(lo1), Tuple(hi1)))
+    end
     return map(eachindex(x)) do n
-        box = given ? (smins, smaxs) : Tuple.(_particle_bounds(view(x, n:n)))
         dx_n = _equivalent_spacing(box..., max(1, count(p -> all(isfinite, p), x[n])), T)
         dx_n == dx && return domain
         return _copy_domain(domain; spacing = SVector{D, T}(ntuple(d -> d <= DS ? dx_n : domain.spacing[d], Val(D))))
@@ -463,11 +469,12 @@ function _calc_stat_lagrangian(sim_data::LSimData{D, DS, M, T}, u_ana, stat::Val
     u = sim_data.u
     t = sim_data.t
     Nt = length(t)
-    steps = _step_domains(sim_data)   # (the integration measure of each time step)
+    steps = _step_domains(sim_data)   # (the integration measure at each time step: the domain over its particles)
 
     if isempty(kept)  # scalar over all particles (and time steps)
-        # (one call, so one measure: that of the steps where it is the same at every step, else the dataset's)
-        d = !isempty(steps) && allequal(s -> s.spacing, steps) ? first(steps) : domain
+        # (one call, so one measure: that of the time step with the most particles, which is every step's where the
+        # particle count doesn't change)
+        d = isempty(steps) ? domain : steps[findmin(s -> s.spacing[1], steps)[2]]
         value = _call_stat(stat, SVector{0, T}(), reduce(vcat, u), u_ana === nothing ? nothing : reduce(vcat, u_ana), d)
         return _as_svector(value, Val(M), T)
     elseif D > DS && kept == [domain.time_dim]  # time series
