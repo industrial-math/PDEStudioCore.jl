@@ -74,8 +74,22 @@ end
 *   `u`: the numerical values of the slice (a flat vector of `SVector`s).
 *   `ana`: the reference values of the slice (only in the form with the reference).
 *   `domain`: the [`DomainInfo`](@ref), giving access to the spacing, bounds and registry.
+*   `measure` (keyword, optional): the integration measure of the values in `u`, in at least `Float64`.
 
 The function must return an `SVector` with one entry per field component, or a number (which then counts for every component).
+
+A method that takes the keyword `measure` (also one with `kwargs...`) gets it on every call; a method without it is
+called as above. `measure` is a number for grids and for particle data without volumes (what
+[`get_integration_measure`](@ref) gives), and a vector with one weight per value of `u` for particle data with volumes
+(see "Lagrangian Data" below). `sum(f.(u) .* measure)` is right for both, so a statistic that should integrate particle
+data with its volumes takes the keyword (the presets do):
+
+```julia
+function PDEStudioCore.calc_stat(::Val{:custom_energy}, fixed_coords, u, domain::DomainInfo;
+                                 measure = get_integration_measure(:custom_energy, domain))
+    return sum(map(v -> abs2.(v), u) .* measure)
+end
+```
 
 The integration measure is the product of the mean node spacings of the integrated dimensions, so `sum(u .* measure)` is a rectangle rule over all nodes. That is exact for periodic grids without the duplicate endpoint and harmless where the solution vanishes on the boundary, but on a grid that contains both endpoints of an axis it counts the boundary nodes fully: `u ≡ 1` on `[0, 1]` with `N` nodes integrates to `N/(N - 1)`. Convergence orders are unaffected; absolute masses and norms carry this `O(h)` offset.
 
@@ -99,8 +113,32 @@ On particle data, statistics can keep
 
 Other combinations are skipped for Lagrangian data.
 
-The particles of a time step share the volume of the domain equally: a statistic evaluated at step `n` gets a `domain`
-whose spatial spacing is the equivalent particle spacing `(V / N_n)^(1/DS)` along every spatial axis, so the measure
+The measure of particle data is the particles' **volumes** where the data has them, else the **uniform** measure.
+
+**Volumes.** A solver that knows the volumes of its particles stores them as the statistic `:volumes`, one value per
+particle and time step (`add_stat!(data, :volumes, volumes, :all)` with one vector per step, for static data one such
+vector in a vector). Then `Σ_p u_p V_p` is the integral: a statistic that keeps time gets the volumes of the step as its
+`measure`, one that keeps no dimension (one call over all particles and time steps) gets each volume times the time
+spacing, and one that keeps all dimensions gets 1. A field of ones has the total volume as its mass, and particles that
+leave take their volume with them: a loss of particles shows in the mass. The volumes are used when they
+
+- keep all dimensions (one value per particle and time step) and have, at every time step, exactly one value per
+  particle;
+- are the solver's data (from the solver or `add_stat!`), not a registered statistic (the statistics pass evaluates
+  those);
+- are finite and not negative at every particle with a finite position. The first component counts where the values
+  are vectors (`add_stat!` stores numbers as vectors with the dataset's component count); a particle whose position
+  isn't finite (one that left) weighs 0, whatever its volume.
+
+Otherwise the whole dataset uses the uniform measure (never a mix of both), and `calculate_all_stats!` warns once with
+the reason. Grid data never uses a statistic `:volumes`. Only a `calc_stat` with the keyword `measure` gets the volumes
+(the presets have it); one without it integrates with what its `domain` gives, the uniform measure. Statistics
+evaluated before the volumes were added, removed or changed are not evaluated again by themselves:
+`calculate_all_stats!(data; force_overwrite = true)` (or `force_stats = true` in the pipeline) does that.
+
+**Uniform measure.** Without volumes, the particles of a time step share the volume of the domain equally: a
+statistic evaluated at step `n` gets a `domain` whose spatial spacing is the equivalent particle spacing
+`(V / N_n)^(1/DS)` along every spatial axis, so the measure
 `get_integration_measure(name, domain)` is `V / N_n`. `N_n` is the number of particles of step `n` with finite
 positions. `V` is the volume of the box that `xmins`/`xmaxs` give (the physical domain) or, without them, of the
 bounding box of the particles of the **first** time step. Identical particles at a step thus get the same measure
@@ -111,14 +149,13 @@ dataset's `domain.spacing` at every step. Notes:
 - The box of a later step is deliberately not used: it is no measure of the domain. It grows with a numerical drift of
   the particles (so the measure would depend on the error it weights), one stray particle spans it, and the box of a
   rotating cloud changes with its orientation (the mass of a rigidly rotating square lattice would swing by a factor
-  of 2). A cloud that really expands or contracts needs `xmins`/`xmaxs`, or a statistic of the solver's own particle
-  volumes.
+  of 2). A cloud that really expands or contracts needs `xmins`/`xmaxs`, or the particle volumes (above).
 - A first time step without volume (no particles yet, all on a line or a point) leaves the box of all time steps; a
   box without volume gives the spacing 1.
 - The data doesn't record whether `xmins`/`xmaxs` were given: they count as given when the dataset's box differs from the
   box of all its particles (over all time steps). Bounds equal to that box can't be told apart from none.
 - Particles that leave (fewer particles at a later step) leave their share to the others: the measure follows the
-  count, not the loss. A loss shows in a statistic of the solver's own volumes or masses.
+  count, not the loss. A loss shows in the mass with volumes (above).
 - A statistic that keeps no dimension is one call over all particles and time steps, so it has one measure: that of
   the time step with the most particles (every step's, where the particle count doesn't change), times the time
   spacing.

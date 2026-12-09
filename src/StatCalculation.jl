@@ -63,7 +63,10 @@ get_kept_indices(stat::Symbol, domain::DomainInfo) = _kept_indices(get_kept_dims
 """
     get_integration_measure(stat::Symbol, domain::DomainInfo)
 
-Product of the spacings of all dimensions that `stat` integrates out (e.g. `dx * dy`).
+Product of the spacings of all dimensions that `stat` integrates out (e.g. `dx * dy`). For grids and for particle data
+without volumes it is the measure the statistics pass gives a statistic (the `domain` it passes to `calc_stat` has the
+spacing of the time step, see "Lagrangian Data" in the manual). Particle data with volumes (a statistic `:volumes`) has
+one weight per particle: a `calc_stat` gets that measure through its keyword `measure` (see [`calc_stat`](@ref)).
 """
 function get_integration_measure(stat::Symbol, domain::DomainInfo{D, T}) where {D, T}
     kept = get_kept_dims(stat, domain)
@@ -203,6 +206,11 @@ Numbers and arrays of numbers are converted to `SVector`s with the dataset's com
 shapes are checked against the kept axes (Eulerian) or time steps and particles (Lagrangian); a single value needs
 `kept_dims = Symbol[]`.
 
+The particle volumes of a solver, `add_stat!(data, :volumes, volumes, :all)` on particle data (one vector per time step
+with one volume per particle; for static data one such vector in a vector), are the integration measure of its
+statistics (see "Lagrangian Data" in the manual). Statistics evaluated before are not evaluated again when the volumes
+are added, removed or changed afterwards: `calculate_all_stats!(data; force_overwrite = true)` does that.
+
 Statistic names are unique: a registered name is refused (the statistics pass evaluates it). Added by a solver, by
 hand or by a post-processor, the statistic belongs to the simulation layer, or to the post-processing layer when a
 post-processor added it (see [`stat_layer`](@ref)).
@@ -234,8 +242,8 @@ function delete_stat!(data::AbstractSimData, name::Symbol)
 end
 
 """
-    calc_stat(::Val{name}, fixed_coords, u, domain)
-    calc_stat(::Val{name}, fixed_coords, u, ana, domain)
+    calc_stat(::Val{name}, fixed_coords, u, domain; measure)
+    calc_stat(::Val{name}, fixed_coords, u, ana, domain; measure)
 
 Extension point for statistics registered with [`register_stat!`](@ref). Called once per retained
 slice: `fixed_coords` holds the coordinates of the kept dimensions, `u`/`ana` iterate the numerical
@@ -244,6 +252,25 @@ belongs to the simulation layer, is evaluated also without a reference and is ke
 statistic with `ana` uses the reference: it belongs to the reference layer and is only evaluated with a reference
 (see [`stat_layer`](@ref)). Must return an `SVector{M}` (or a number); `NaN`s remove the statistic. A registered statistic without a
 method is an error (the statistics of the dataset fail and are tried again on the next run), not a silent `NaN`.
+
+The keyword `measure` is optional: a method that takes it (also one with `kwargs...`) gets it on every call, a method
+without it is called without it. It is the integration measure of the values in `u`, in at least `Float64`, so that
+`sum(f.(u) .* measure)` integrates `f` over the slice:
+
+- a number for grids and for particle data without volumes, as [`get_integration_measure`](@ref)`(name, domain)`
+  gives it (1 for a statistic that keeps all dimensions);
+- for particle data with volumes (a statistic `:volumes`, see "Lagrangian Data" in the manual) a vector with one weight
+  per value of `u`: the particle's volume times the spacing of every other dimension the statistic integrates out (a
+  statistic that keeps time gets the volumes of the step; one that keeps no dimension, a single call over the
+  particles of all steps, gets each volume times the time spacing). A statistic that keeps all dimensions gets 1.
+
+Without the keyword, a statistic integrates with what `domain` gives (the uniform measure for particle data). Example:
+
+```julia
+register_stat!(:energy, :time)
+PDEStudioCore.calc_stat(::Val{:energy}, fixed, u, domain; measure = get_integration_measure(:energy, domain)) =
+    sum(map(v -> abs2.(v), u) .* measure) ./ 2
+```
 """
 calc_stat(::Val{name}, fixed_coords, u, ana, domain) where {name} = throw(ArgumentError(
     "the statistic :$name is registered (`register_stat!`), but has no `calc_stat(::Val{:$name}, fixed_coords, u, ana, " *
