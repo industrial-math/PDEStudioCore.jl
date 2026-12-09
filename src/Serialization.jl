@@ -451,7 +451,9 @@ end
 # re-interpreted as code), other values round-trip through val2str. Only data identifies a run: functions, and values
 # of custom types that don't declare their identity (`param_identity`), are refused (`_check_param`).
 # `nothing`/`missing` are parameter values only on their own: inside containers they would come back as the types
-# `Nothing`/`Missing`, so they are refused there (`_check_param`), and the types are the only nested form.
+# `Nothing`/`Missing`, so they are refused there (`_check_param`), and the types are the only nested form. Data whose
+# text wouldn't read back as data (an element type or a type `str2val` doesn't read) is refused as well, rather than
+# stored as the String of its text (`_check_readable`); values of custom types are stored as their text by design.
 _normalize_param(v::AbstractString) = String(v)
 _normalize_param(v::Union{Nothing, Missing}) = v  # would otherwise become the types `Nothing`/`Missing`
 _normalize_param(v) = str2val(val2str(v))
@@ -583,10 +585,60 @@ function _check_type_parameter(p, T, path::AbstractString)
     return nothing
 end
 
+# Whether a type that is written as text with a value (the element type of an array, the value type of a Dict, a type
+# as a value or in `Val{…}`) reads back as a type, so that the value reads back as a value of its kind and not as the
+# String of its text. A type that names a type of one's own (of the session or a package: neither of Base nor one
+# `str2val` knows) is stored by its name as text, as the values of such types are (by design); a type of Base the
+# reader doesn't know (`SubString{String}`, `UnitRange{Int64}`, `Vararg`) or syntax it doesn't read (`where`, `<:`)
+# would turn data into text. (Cached: the answer depends on the type alone.)
+const _READABLE_TYPES = Dict{Any, Bool}()
+const _READABLE_TYPES_LOCK = ReentrantLock()
+function _readable_type(T)
+    (T === Any || (T isa DataType && T <: Union{_NUMBERS, String, Symbol, Char})) && return true
+    known = @lock _READABLE_TYPES_LOCK get(_READABLE_TYPES, T, nothing)
+    known === nothing || return known
+    readable = str2val(_type_text(T)) isa Type || _names_own_type(T)
+    @lock _READABLE_TYPES_LOCK begin
+        length(_READABLE_TYPES) < 10^4 || empty!(_READABLE_TYPES)
+        _READABLE_TYPES[T] = readable
+    end
+    return readable
+end
+function _names_own_type(T)
+    T isa Union && return _names_own_type(T.a) || _names_own_type(T.b)
+    T isa UnionAll && return _names_own_type(T.var) || _names_own_type(T.body)
+    T isa TypeVar && return _names_own_type(T.lb) || _names_own_type(T.ub)
+    T isa Core.TypeofVararg && return isdefined(T, :T) && _names_own_type(T.T)
+    T isa DataType || return false
+    !haskey(_LITERAL_TYPES, T.name.name) && !(Base.moduleroot(T.name.module) in (Base, Core)) && return true
+    return any(_names_own_type, T.parameters)
+end
+
+# Refuses a type that is written as text with a value and doesn't read back (`_readable_type`); `what` says how the
+# value has it (`"has elements of type"`, `"is the type"`, …)
+function _check_readable(T, path::AbstractString, what::AbstractString)
+    _readable_type(T) && return nothing
+    hint = what in ("is the type", "has the type") ?
+           "Types in parameters are types `str2val` reads (no `where` clauses or `<:` bounds, no types of Base it " *
+           "doesn't know such as `SubString{String}` or `UnitRange{Int64}`); name such a type with a Symbol or a String" :
+           T isa Type && T <: AbstractString ? "Convert the elements to `String`s (e.g. `String.(split(…))`)" :
+           T isa Type && T <: AbstractRange ? "Collect the ranges (e.g. `collect.(…)`; a range on its own is stored as " *
+                                              "the Vector of its elements)" :
+           T isa Type && T <: Tuple ? "For tuples of different lengths use `Any[…]` (e.g. `Any[(1.0,), (1.0, 2.0)]`) " *
+                                      "or tuples of one length" :
+           "Convert the elements to a type the store reads (numbers, text, Symbols, tuples, arrays, Dicts, static " *
+           "arrays), or use `Any[…]`"
+    throw(ArgumentError(
+        "the parameter $path $what $(_type_text(T)), which the store can't read back from its text: the value would " *
+        "be stored as that text (a String), not as data. $hint."))
+end
+
 # Refuses what can't identify a run: functions, values of custom types that don't declare their identity
 # (`param_identity`), and `nothing`/`missing` below the top level (`top = false`: inside a container or an identity they are
-# written as the types `Nothing`/`Missing`, which are values as well); `path` names the place in the parameters for the message
-function _check_param(v, path::AbstractString; top::Bool = false)
+# written as the types `Nothing`/`Missing`, which are values as well); `path` names the place in the parameters for the message.
+# Outside an identity (`identity = false`), what is written as text with a value must read back (`_check_readable`), so
+# that data is never stored as the String of its text; an identity is part of its value's text, which isn't read back.
+function _check_param(v, path::AbstractString; top::Bool = false, identity::Bool = false)
     (v === nothing || v === missing) && !top && throw(ArgumentError(
         "the parameter $path is `$v` inside a container or an identity, where it would be stored as the type " *
         "`$(typeof(v))` (and be the same value as that type): leave the entry out, or use a Symbol (e.g. `:none`) or " *
@@ -606,8 +658,8 @@ function _check_param(v, path::AbstractString; top::Bool = false)
             ", not by its identity; use a type of your own that isn't a string or an enum"))
         return nothing
     end
-    v isa Type && return _check_type(v, path)
-    v isa Val && return _check_type(typeof(v), path)
+    v isa Type && return (_check_type(v, path); identity || _check_readable(v, path, "is the type"); nothing)
+    v isa Val && return (_check_type(typeof(v), path); identity || _check_readable(typeof(v), path, "has the type"); nothing)
     v isa Number && throw(ArgumentError(
         "the parameter $path has the type $(typeof(v)): numbers in parameters are Int64, Float64 (Float32 and Float16 are stored " *
         "as Float64) or Bool; convert it for the parameters (e.g. Int64(x)), also if the solver uses another type"))
@@ -615,10 +667,13 @@ function _check_param(v, path::AbstractString; top::Bool = false)
         "the parameter $path is a set: its order would depend on how it was built; use a sorted Vector or a Tuple"))
     if v isa Union{AbstractArray, Tuple}
         v isa AbstractArray && _check_type(eltype(v), path)   # (written with the array)
-        _plain_eltype(eltype(v)) && return nothing
-        for (i, x) in enumerate(v)
-            _check_param(x, "$path[$i]")
+        if !_plain_eltype(eltype(v))
+            for (i, x) in enumerate(v)
+                _check_param(x, "$path[$i]"; identity)
+            end
         end
+        # (after the elements, so that the message names the innermost container whose element type doesn't read back)
+        v isa AbstractArray && !identity && _check_readable(eltype(v), path, "has elements of type")
     elseif v isa Dict
         K = keytype(v)
         (isconcretetype(K) && K <: _KEY_TYPES) || throw(ArgumentError(
@@ -626,19 +681,26 @@ function _check_param(v, path::AbstractString; top::Bool = false)
             "ParamDict), Strings or Int64, all of one type"))
         _check_type(valtype(v), path)
         for (k, x) in v
-            _check_param(x, "$path[$(repr(k))]")
+            _check_param(x, "$path[$(repr(k))]"; identity)
         end
+        identity || _check_readable(valtype(v), path, "is a Dict with values of type")
     elseif v isa NamedTuple   # (a struct of its own: its names would be data, and a declared identity is one already)
         throw(ArgumentError(
             "the parameter $path is a named tuple: use a Dict, or for the identity of a custom type its own fields " *
             "(the NamedTuple that `param_identity` returns, not one inside it)"))
     elseif v isa Pair
-        foreach(f -> _check_param(getfield(v, f), "$path.$f"), fieldnames(typeof(v)))
+        foreach(f -> _check_param(getfield(v, f), "$path.$f"; identity), fieldnames(typeof(v)))
+        # (written as the struct `Pair(first=…, second=…)`, which doesn't read back: data would be stored as text. Inside
+        # an identity, a part of its value's text, it stays as it was)
+        identity || throw(ArgumentError(
+            "the parameter $path is a Pair: a Pair is no parameter value (it would be stored as the text " *
+            "`Pair(first=…, second=…)`, a String, not as data); write a tuple `(a, b)` or a Dict (e.g. " *
+            "`Dict(:inflow => 1.5)` for `:inflow => 1.5`)"))
     elseif _declares_identity(v)
         id = _identity_of(v)
         isempty(id) && _check_type(typeof(v), path)   # (an empty identity: written as the type with its parameters)
         for (k, x) in pairs(id)
-            _check_param(x, "$path.$k")
+            _check_param(x, "$path.$k"; identity = true)
         end
     else
         throw(ArgumentError(
