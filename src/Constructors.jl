@@ -146,7 +146,9 @@ registry is copied into the dataset and `:Solution` is coupled to `u` automatica
 - `dims`: names of the spatial axes (default `(:x, :y, :z)`, or `(:x1, :x2, ...)` beyond 3D).
 - `time_dim`: name of the time axis (default `:t`).
 - `xmins`, `xmaxs`, `tmin`, `tmax`: override the bounding box (defaults: extent of the data).
-  The integration measure (`domain.spacing`) is always derived from the axes themselves.
+  The integration measure (`domain.spacing`) of grids is always derived from the axes themselves. Particles get the
+  equivalent spacing `(V / N)^(1/DS)` of the box (volume `V`) and the largest particle count `N`; their statistics use
+  the measure of each time step, from the step's own box (the box of `xmins`/`xmaxs` where given) and particle count.
 - `metadata`: information about the run that isn't data (e.g. `Dict(:iterations => 412, :converged => true)`),
   stored in the dataset's `metadata` field (copied) and saved with it; it is not plotted.
 
@@ -188,7 +190,8 @@ end
 # --- Lagrangian ---
 # ------------------------------------------------------------------------------
 
-function _particle_bounds(x::Vector{Vector{SVector{DS, T}}}) where {DS, T}
+# The box of the finite positions of the steps `x` (all of a dataset's, or a view of one step)
+function _particle_bounds(x::AbstractVector{Vector{SVector{DS, T}}}) where {DS, T}
     lo = SVector{DS, T}(ntuple(_ -> typemax(T), Val(DS)))
     hi = SVector{DS, T}(ntuple(_ -> typemin(T), Val(DS)))
     found = false
@@ -199,6 +202,14 @@ function _particle_bounds(x::Vector{Vector{SVector{DS, T}}}) where {DS, T}
         found = true
     end
     return found ? (lo, hi) : (zero(SVector{DS, T}), zero(SVector{DS, T}))
+end
+
+# Equivalent particle spacing of `np` particles in the box `smins`..`smaxs` (tuples): (volume / np)^(1/DS), 1 for a box
+# without volume. (In at least Float64: the extent and volume of Float16 bounds can overflow where the spacing is
+# representable.)
+function _equivalent_spacing(smins::NTuple{DS}, smaxs::NTuple{DS}, np::Int, ::Type{T}) where {DS, T}
+    vol = prod(_wide.(smaxs) .- _wide.(smins))
+    return vol > 0 ? T((vol / np)^(1 / DS)) : one(T)
 end
 
 _particle_scalar(::Type{E}) where {E <: SVector} = (_check_real(E); eltype(E))
@@ -235,11 +246,9 @@ function _build_lsimdata(x::Vector{Vector{SVector{DS, T}}}, u::Vector{Vector{SVe
     lo, hi = _particle_bounds(x)
     smins = ntuple(d -> xmins === nothing ? lo[d] : T(_bound(xmins, d)), Val(DS))
     smaxs = ntuple(d -> xmaxs === nothing ? hi[d] : T(_bound(xmaxs, d)), Val(DS))
-    # Equivalent particle spacing: (volume / particles)^(1/DS).
-    np = max(1, maximum(length, x; init = 0))
-    # (in at least Float64: the extent and volume of Float16 bounds can overflow where the spacing is representable)
-    vol = prod(_wide.(smaxs) .- _wide.(smins))
-    dx = vol > 0 ? T((vol / np)^(1 / DS)) : one(T)
+    # The spacing of the box over the largest particle count; the statistics use the measure of each time step (see
+    # `_step_domains`), which is this one where the extent and the particle count don't change
+    dx = _equivalent_spacing(smins, smaxs, max(1, maximum(length, x; init = 0)), T)
     s_spacing = ntuple(_ -> dx, Val(DS))
     registry = get_stat_registry()
     if time_dim === nothing

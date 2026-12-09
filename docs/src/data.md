@@ -40,7 +40,10 @@ create_sim_data(x_traj, u_traj, t, params; dims = (:x, :y))
 create_sim_data(positions, values, params)
 ```
 
-Particle counts may differ between time steps. The bounding box defaults to the extent of all positions.
+Particle counts may differ between time steps. The bounding box defaults to the extent of all positions. `domain.spacing`
+is the equivalent particle spacing `(V / N)^(1/DS)` of this box (volume `V`) and the largest particle count `N`; the
+statistics use the measure of each time step instead, from that step's own box (or the box of `xmins`/`xmaxs`) and
+particle count (see "Lagrangian Data" on the *Statistics* page).
 
 ### Direct construction
 

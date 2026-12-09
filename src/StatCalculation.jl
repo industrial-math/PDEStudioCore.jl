@@ -430,6 +430,30 @@ end
 # --- Lagrangian reductions ---
 # ==============================================================================
 
+# The integration measure of particle data is that of each time step: the volume V_n of the step's box over its number
+# N_n of particles with finite positions, as the equivalent spacing (V_n / N_n)^(1/DS) along every spatial axis (1 for
+# a box without volume, as in `create_sim_data`). The box is that of the step's particles, or, for data created with
+# bound overrides (`xmins`/`xmaxs`), the dataset's box (the physical domain) at every step. The data doesn't record
+# whether bounds were given: they were when the dataset's box isn't the box of all its particles (overrides equal to
+# that box can't be told apart from none; the steps get their own boxes then). Data whose spatial spacing isn't the
+# one `create_sim_data` gives particles (conversions of grids, references on a grid, a `DomainInfo` of one's own)
+# keeps its spacing at every step. Returns one domain per time step (the dataset's time spacing), the same object for
+# all where the measure is the dataset's.
+function _step_domains(data::LSimData{D, DS, M, T}) where {D, DS, M, T}
+    domain, x = data.domain, data.x
+    smins, smaxs = ntuple(d -> domain.mins[d], Val(DS)), ntuple(d -> domain.maxs[d], Val(DS))
+    dx = _equivalent_spacing(smins, smaxs, max(1, maximum(length, x; init = 0)), T)
+    all(d -> domain.spacing[d] == dx, 1:DS) || return fill(domain, length(x))
+    lo, hi = _particle_bounds(x)
+    given = smins != Tuple(lo) || smaxs != Tuple(hi)
+    return map(eachindex(x)) do n
+        box = given ? (smins, smaxs) : Tuple.(_particle_bounds(view(x, n:n)))
+        dx_n = _equivalent_spacing(box..., max(1, count(p -> all(isfinite, p), x[n])), T)
+        dx_n == dx && return domain
+        return _copy_domain(domain; spacing = SVector{D, T}(ntuple(d -> d <= DS ? dx_n : domain.spacing[d], Val(D))))
+    end
+end
+
 function _calc_stat!(sim_data::LSimData, u_ana, stat_name::Symbol)
     return _calc_stat_lagrangian(sim_data, u_ana, Val(stat_name), get_kept_dims(stat_name, sim_data.domain))
 end
@@ -439,14 +463,17 @@ function _calc_stat_lagrangian(sim_data::LSimData{D, DS, M, T}, u_ana, stat::Val
     u = sim_data.u
     t = sim_data.t
     Nt = length(t)
+    steps = _step_domains(sim_data)   # (the integration measure of each time step)
 
     if isempty(kept)  # scalar over all particles (and time steps)
-        value = _call_stat(stat, SVector{0, T}(), reduce(vcat, u), u_ana === nothing ? nothing : reduce(vcat, u_ana), domain)
+        # (one call, so one measure: that of the steps where it is the same at every step, else the dataset's)
+        d = !isempty(steps) && allequal(s -> s.spacing, steps) ? first(steps) : domain
+        value = _call_stat(stat, SVector{0, T}(), reduce(vcat, u), u_ana === nothing ? nothing : reduce(vcat, u_ana), d)
         return _as_svector(value, Val(M), T)
     elseif D > DS && kept == [domain.time_dim]  # time series
         series = Vector{SVector{M, T}}(undef, Nt)
         @batch for n in 1:Nt
-            series[n] = _as_svector(_call_stat(stat, SVector{1, T}(t[n]), u[n], u_ana === nothing ? nothing : u_ana[n], domain), Val(M), T)
+            series[n] = _as_svector(_call_stat(stat, SVector{1, T}(t[n]), u[n], u_ana === nothing ? nothing : u_ana[n], steps[n]), Val(M), T)
         end
         return series
     elseif length(kept) == D  # per-particle field
@@ -454,10 +481,11 @@ function _calc_stat_lagrangian(sim_data::LSimData{D, DS, M, T}, u_ana, stat::Val
         x = sim_data.x
         @batch for n in 1:Nt
             x_n = x[n]
+            d_n = steps[n]
             values = Vector{SVector{M, T}}(undef, length(x_n))
             for p in eachindex(x_n)
                 fixed = D > DS ? SVector{D, T}(x_n[p]..., t[n]) : SVector{D, T}(x_n[p]...)
-                values[p] = _as_svector(_call_stat(stat, fixed, (u[n][p],), u_ana === nothing ? nothing : (u_ana[n][p],), domain), Val(M), T)
+                values[p] = _as_svector(_call_stat(stat, fixed, (u[n][p],), u_ana === nothing ? nothing : (u_ana[n][p],), d_n), Val(M), T)
             end
             field[n] = values
         end

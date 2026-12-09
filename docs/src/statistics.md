@@ -99,6 +99,29 @@ On particle data, statistics can keep
 
 Other combinations are skipped for Lagrangian data.
 
+The integration measure of particle data is that of each time step: a statistic evaluated at step `n` gets a `domain`
+whose spatial spacing is the equivalent particle spacing `(V_n / N_n)^(1/DS)` along every spatial axis, so the measure
+`get_integration_measure(name, domain)` is `V_n / N_n`. `N_n` is the number of particles of step `n` with finite
+positions, `V_n` the volume of the bounding box of these positions or, for data created with `xmins`/`xmaxs`, of the box
+these bounds give (the physical domain, at every step). A box without volume (all particles on a line or a point) gives
+the spacing 1. Identical particles at a step thus get the same measure whatever they do at other steps. Where the
+extent and the particle count don't change over time (or with `xmins`/`xmaxs` and a constant particle count) the measure
+is the dataset's `domain.spacing` at every step. Notes:
+
+- The data doesn't record whether `xmins`/`xmaxs` were given: they count as given when the dataset's box differs from the
+  box of all its particles (over all time steps). Bounds equal to that box can't be told apart from none, and the steps
+  then get their own boxes.
+- A statistic that keeps no dimension is one call over all particles and time steps, so it has one measure: that of
+  the steps where it is the same at every step, else the dataset's `domain.spacing` (the box of all steps over the
+  largest particle count) times the time spacing.
+- Particles made from a grid ([`convert_to_lagrangian`](@ref), Lagrangian references of
+  [`generate_reference_simdata`](@ref)) and datasets built with a `DomainInfo` of one's own keep their
+  `domain.spacing` at every step: the per-step measure applies where `domain.spacing` is the one
+  [`create_sim_data`](@ref) gives particles.
+- Statistics of particle data stored by versions before the measure per step keep the measure of the box of all steps
+  until they are computed again: `run_all_simulations(config; calculate_stats = true, force_stats = true)` (or
+  `calculate_all_stats!(data, ref_func; force_overwrite = true)`) recomputes them.
+
 ## 3. Direct Injection (via `add_stat!`)
 
 Some statistics do not fit the integration pipeline: the run time of a solver, a global quantity that needs the entire dataset, or values computed elsewhere. Attach them directly with [`add_stat!`](@ref), declaring the dimensions they keep:
