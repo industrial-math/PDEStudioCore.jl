@@ -255,3 +255,75 @@ end
     @test !haskey(conv.stats, :stale_profile)
     delete_stat!(:stale_profile)
 end
+
+# --- The integration measure as the keyword `measure` of `calc_stat` -----------------------------------------------
+
+# A 1-D cloud of the centres of the cells with the widths `w` (scaled to [a, b]): positions and exact cell volumes
+function vt_cells(w, a = 0.0, b = 1.0)
+    e = a .+ (b - a) .* [0.0; cumsum(w) ./ sum(w)]
+    return [SVector((e[i] + e[i + 1]) / 2) for i in eachindex(w)], diff(e)
+end
+# The same in 2-D: the tensor product of the cells of `wx` on [0, 1] and `wy` on [0, 2]
+function vt_cells2(wx, wy)
+    (xc, hx), (yc, hy) = vt_cells(wx), vt_cells(wy, 0.0, 2.0)
+    return vec([SVector(x[1], y[1]) for x in xc, y in yc]), vec([a * b for a in hx, b in hy])
+end
+const VT_WIDTHS = [[1.0, 2.0, 0.5, 3.0, 1.5], [0.7, 1.0, 1.3, 2.0, 0.4, 0.9, 1.1, 2.2], [1.0, 4.0, 2.0]]   # 5, 8, 3 particles
+vt_ref(xt) = SVector(1 + xt[1], xt[1]^2 - xt[2])
+const VT_WARN = Base.CoreLogging.Warn
+
+# Statistics that use the measure, or not (`VT_SEEN` records what they get)
+const VT_SEEN = Tuple{Symbol, Any}[]
+const VT_LOCK = ReentrantLock()
+vt_seen!(name, m) = lock(() -> push!(VT_SEEN, (name, m)), VT_LOCK)
+PDEStudioCore.calc_stat(::Val{:vt_plain}, fixed, u, domain) =                   # (without the keyword: as before)
+    (vt_seen!(:vt_plain, nothing); sum(u) * get_integration_measure(:vt_plain, domain))
+PDEStudioCore.calc_stat(::Val{:vt_kw}, fixed, u, domain; measure) = (vt_seen!(:vt_kw, measure); sum(u .* measure))
+PDEStudioCore.calc_stat(::Val{:vt_refkw}, fixed, u, ana, domain; measure) =
+    (vt_seen!(:vt_refkw, measure); sum(map((v, a) -> abs.(v - a), u, ana) .* measure))
+PDEStudioCore.calc_stat(::Val{:vt_any}, fixed, u, domain; kwargs...) = (vt_seen!(:vt_any, values(kwargs)); 0.0)
+PDEStudioCore.calc_stat(::Val{:vt_total}, fixed, u, domain; measure) = sum(u .* measure)   # (kept: none)
+PDEStudioCore.calc_stat(::Val{:vt_point}, fixed, u, domain; measure) = (vt_seen!(:vt_point, measure); u[1])   # (kept: all)
+
+@testset "Weighted sums and L2 norms: one weight per value" begin
+    @test PDEStudioCore._wide_sum(identity, [SVector(1.0, 2.0), SVector(3.0, 4.0)], [0.5, 2.0]) == SVector(6.5, 9.0)
+    @test PDEStudioCore._wide_sum((v, a) -> v - a, [SVector(1.0f0)], [SVector(3.0f0)], Float32[2]) === SVector(-4.0)
+    @test PDEStudioCore._wide_sum(identity, SVector{1, Float32}[], Float32[]) === SVector(0.0)
+    @test_throws DimensionMismatch PDEStudioCore._wide_sum(identity, [SVector(1.0)], [1.0, 2.0])
+    # L2: the weights inside the sum, rescaled where the squares overflow or underflow
+    l2v(u, m) = PDEStudioCore._wide_l2(v -> abs.(v), m, u)
+    @test l2v([SVector(1e200, NaN), SVector(1e200, 1.0)], [0.5, 2.0]) ≈ SVector(sqrt(2.5) * 1e200, NaN) nans = true
+    @test l2v([SVector(1e-200), SVector(3e-200)], [4.0, 1.0])[1] ≈ sqrt(13.0) * 1e-200
+    @test l2v([SVector(1.0, 2.0), SVector(3.0, 4.0)], [1.0, 1.0]) ≈ l2v([SVector(1.0, 2.0), SVector(3.0, 4.0)], 1.0)
+    @test l2v(SVector{1, Float64}[], Float64[]) == SVector(0.0)
+    @test_throws ArgumentError l2v([SVector(1.0)], [-1.0])
+end
+
+@testset "Custom statistics get the integration measure through the keyword `measure`" begin
+    xs, vs = first.(vt_cells.(VT_WIDTHS)), last.(vt_cells.(VT_WIDTHS))
+    t = [0.0, 0.2, 1.0]
+    u = [[SVector(1.0, p[1]) for p in x] for x in xs]
+    names = (:vt_plain, :vt_kw, :vt_refkw, :vt_any, :vt_point)
+    foreach(n -> register_stat!(n, n === :vt_point ? :all : :time), names)
+    try
+        seen(name) = [m for (n, m) in VT_SEEN if n === name]
+        without = create_sim_data(xs, u, t, ParamDict())
+        grid = advection_solver_1d(create_param_dict(:N => 12, :scheme => "upwind", :cfl => 0.5, :vt_custom => true))
+        # particle data and grids: a number, the one `get_integration_measure` gives, in both layers; without the
+        # keyword: as before; a method with `kwargs...` gets it too
+        empty!(VT_SEEN)
+        calculate_all_stats!(without, vt_ref; save = false)
+        @test all(isnothing, seen(:vt_plain)) && length(seen(:vt_plain)) == 3
+        @test all(m -> m isa NamedTuple{(:measure,)}, seen(:vt_any))
+        @test all(m -> m === 1.0, seen(:vt_point)) && length(seen(:vt_point)) == 16   # (one value per particle: no integration)
+        @test all(m -> m isa Float64, seen(:vt_kw)) && all(m -> m isa Float64, seen(:vt_refkw))
+        @test without.stats[:vt_kw] ≈ without.stats[:vt_plain]   # (the same measure)
+        empty!(VT_SEEN)
+        calculate_all_stats!(grid, exact_advection; save = false)
+        @test all(m -> m === grid.domain.spacing[1], seen(:vt_kw)) && all(m -> m isa Float64, seen(:vt_refkw))
+        @test grid.stats[:vt_kw] ≈ grid.stats[:vt_plain]
+        @test stat_layer(without, :vt_kw) === :simulation && stat_layer(without, :vt_refkw) === :reference
+    finally
+        foreach(delete_stat!, names)
+    end
+end
