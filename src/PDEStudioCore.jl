@@ -9,7 +9,7 @@ any dimension, deterministic parameter hashing with atomic on-disk caching, para
 """
 module PDEStudioCore
 
-using LinearAlgebra, StaticArrays, ProgressMeter, Polyester, Interpolations
+using LinearAlgebra, StaticArrays, ProgressMeter, Polyester
 using JLD2, SHA, Dates, DataFrames
 
 # --- Core types ---
