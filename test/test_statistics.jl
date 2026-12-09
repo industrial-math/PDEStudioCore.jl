@@ -119,6 +119,106 @@ end
     @test emptied.stats[:mass][2] == SVector(0.0)
 end
 
+@testset "Particle data: the particles of a time step share the domain's volume" begin
+    lattice = vec([SVector(a, b) for a in range(-1.0, 1.0, length = 5), b in range(-1.0, 1.0, length = 5)])
+    ones25 = fill(SVector(1.0), 25)
+    # identical particles at t = 0, then they stay, spread out threefold, or lose particles
+    stay = create_sim_data([lattice, lattice], [ones25, ones25], [0.0, 1.0], ParamDict())
+    spread = create_sim_data([lattice, 3 .* lattice], [ones25, ones25], [0.0, 1.0], ParamDict())
+    lost = create_sim_data([lattice, lattice[1:10]], [ones25, ones25[1:10]], [0.0, 1.0], ParamDict())
+    for d in (stay, spread, lost)
+        calculate_all_stats!(d; save = false)
+    end
+    # the measure is the box of the first time step over the particle count of the step, whatever happens later: a
+    # field of ones has the volume of that box as its mass at every step
+    @test stay.stats[:mass][1] == spread.stats[:mass][1] == lost.stats[:mass][1]
+    @test stay.stats[:mass][1][1] ≈ 4.0      # 25 particles × 4/25
+    @test spread.stats[:mass][2][1] ≈ 4.0    # (the box of a later step is no measure of the domain)
+    @test lost.stats[:mass][2][1] ≈ 4.0      # 10 particles × 4/10
+    # positions that aren't finite (particles that left) don't count
+    nan = create_sim_data([lattice, [lattice; [SVector(NaN, NaN)]]], [ones25, [ones25; [SVector(0.0)]]], [0.0, 1.0],
+                          ParamDict())
+    calculate_all_stats!(nan; save = false)
+    @test nan.stats[:mass][1][1] ≈ 4.0 && nan.stats[:mass][2][1] ≈ 4.0
+    # bound overrides: their box at every step, with the step's particle count
+    over = create_sim_data([lattice, 0.5 .* lattice[1:10]], [ones25, ones25[1:10]], [0.0, 1.0], ParamDict();
+                           xmins = (-2, -2), xmaxs = (2, 2))
+    calculate_all_stats!(over; save = false)
+    @test over.stats[:mass][1][1] ≈ 16.0 && over.stats[:mass][2][1] ≈ 16.0
+    # a first step without volume (one particle, more later): the box of all steps, as before
+    late = create_sim_data([[SVector(0.0, 0.0)], lattice], [[SVector(1.0)], ones25], [0.0, 1.0], ParamDict())
+    calculate_all_stats!(late; save = false)
+    @test late.stats[:mass][1][1] ≈ 4.0 && late.stats[:mass][2][1] ≈ 4.0
+    # static particles: their own box and count
+    st = create_sim_data(lattice, ones25, ParamDict())
+    calculate_all_stats!(st; save = false)
+    @test st.stats[:mass][1] ≈ 4.0
+
+    # The built-in example (a lattice in a rigid rotation, swept over the time step)
+    ex = PDEStudioCore.Examples
+    run(integrator, dt) = begin
+        p = create_param_dict(:K => 10, :T => 2.0, :period => 1.0, :dt => dt, :integrator => integrator)
+        d = ex.solve_particles_2d(p)
+        calculate_all_stats!(d, ex.exact_particles_2d(p); save = false)
+        d
+    end
+    euler = [run("euler", dt) for dt in (0.05, 0.02, 0.01)]
+    # the same initial lattice has one mass at t = 0, whatever the time step does to it later
+    @test first(euler[1].stats[:mass])[1] == first(euler[2].stats[:mass])[1] == first(euler[3].stats[:mass])[1]
+    # explicit Euler scales every radius by g = (1 + (ω h)^2)^(steps / 2): the error at the end is (g - 1) Σ r0 times the
+    # measure 4/100, and nothing else (a measure from the box at the end would multiply it by the drift once more)
+    for d in euler
+        r0 = [hypot(q...) for q in d.x[1]]
+        g = maximum(hypot(q...) for q in d.x[end]) / maximum(r0)
+        @test d.stats[:l1error][end][1] ≈ (g - 1) * sum(r0) * 4 / 100  rtol = 1e-10
+    end
+    orders = [log(euler[i].stats[:l1error][end][1] / euler[i + 1].stats[:l1error][end][1]) /
+              log(euler[i].params[:dt] / euler[i + 1].params[:dt]) for i in 1:2]
+    @test 1 < orders[2] < orders[1] < 2      # (approaching first order: the error is exp(ω² T h / 2) - 1)
+    # a rigid rotation (RK4 keeps the radii): the mass doesn't change while the lattice turns (the box of each step
+    # would double at 45°)
+    m4 = first.(run("rk4", 0.05).stats[:mass])
+    @test maximum(m4) ≈ minimum(m4)  rtol = 1e-6
+end
+
+@testset "Particle data: a measure that doesn't change over time gives the statistics of one measure" begin
+    # Regression guard: data whose extent and particle count don't change (or bound overrides and a constant count)
+    # gets the statistics of the dataset's measure (`domain.spacing`) at every step, as before the measure per step
+    ref(xt) = SVector(sin(xt[1]) * cos(xt[2]), 1 + xt[3])
+    base = vec([SVector(a, b) for a in range(0.0, 1.0, length = 4), b in range(0.0, 2.0, length = 6)])
+    t = [0.0, 0.5, 1.0]
+    vals(x, tn) = [ref(SVector(p..., tn)) .+ 0.01 * i for (i, p) in enumerate(x)]
+    xs = [circshift(base, n) for n in 0:2]                               # the same positions, in another order
+    fixed = create_sim_data(xs, [vals(xs[n], t[n]) for n in 1:3], t, ParamDict())
+    xm = [base, 0.5 .* base, 0.25 .* base .+ Ref(SVector(0.1, 0.2))]   # moving, inside the overrides
+    overridden = create_sim_data(xm, [vals(xm[n], t[n]) for n in 1:3], t, ParamDict(); xmins = (-1, -1), xmaxs = (2, 3))
+    for d in (fixed, overridden)
+        calculate_all_stats!(d, ref; save = false)
+        ana = PDEStudioCore.generate_pointwise_reference(d, ref)
+        for (name, kept) in d.domain.stat_registry
+            kept === :time || continue
+            a(n) = PDEStudioCore._stat_kind(name) === :data ? nothing : ana[n]
+            expected = [PDEStudioCore._as_svector(PDEStudioCore._call_stat(Val(name), SVector(t[n]), d.u[n], a(n),
+                                                                            d.domain), Val(2), Float64) for n in 1:3]
+            @test haskey(d.stats, name) ? isequal(d.stats[name], expected) : is_all_nan(expected)
+        end
+        expected = PDEStudioCore._as_svector(calc_stat(Val(:spacetime_relative_mass), SVector{0, Float64}(),
+                                                       reduce(vcat, d.u), reduce(vcat, ana), d.domain), Val(2), Float64)
+        @test isequal(d.stats[:spacetime_relative_mass], expected)
+    end
+
+    # Particles made from a grid (a conversion) or a reference on a grid keep the grid's spacing
+    params = create_param_dict(:N => 12, :scheme => "upwind", :cfl => 0.5, :measure_conv => true)
+    native = advection_solver_1d(params)
+    calculate_all_stats!(native; save = false)
+    conv = convert_to_lagrangian(native)
+    calculate_all_stats!(conv; force_overwrite = true, save = false)
+    @test conv.stats[:mass] == vec(native.stats[:mass])
+    ref_l = generate_reference_simdata(xt -> 1.0, params, native.domain, (11, 3), :lagrangian)
+    calculate_all_stats!(ref_l; save = false)
+    @test all(m -> m[1] ≈ 11 * (native.domain.maxs[1] - native.domain.mins[1]) / 10, ref_l.stats[:mass])
+end
+
 @testset "Derived datasets are never stored as the native run" begin
     params = create_param_dict(:N => 12, :scheme => "upwind", :cfl => 0.5, :sim_func_name => :advection_solver_1d,
                                :derived_test => true)
