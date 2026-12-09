@@ -24,7 +24,7 @@ PDEStudioCore.@param_struct ConfigFileWall
         @test param_literal(1.5f0) == "1.5f0" && param_literal("1e3") == "\"1e3\"" && param_literal("abc") == "abc"
         @test param_literal(:a => 1) == ":a => 1" && param_literal(nothing) == "nothing"
         hash_of(v) = calculate_hash(get_clean_params(Dict{Symbol, Any}(:p => v, :sim_func_name => :f)))
-        for v in Any[1.5f0, (1.5f0, 2), :a => 1, Dict(:a => 1.5f0), SVector(1.0, 2.0), "1e3", [1.0 2.0; 3.0 4.0], 0:0.5:1]
+        for v in Any[1.5f0, (1.5f0, 2), Dict(:a => 1.5f0), SVector(1.0, 2.0), "1e3", [1.0 2.0; 3.0 4.0], 0:0.5:1]   # (pairs: no parameter values)
             @test hash_of(str2val(param_literal(v))) == hash_of(v)
         end
         # objects: their literal is their identity text, which doesn't read back as the value

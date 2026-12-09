@@ -690,6 +690,12 @@ function _check_param(v, path::AbstractString; top::Bool = false, identity::Bool
             "(the NamedTuple that `param_identity` returns, not one inside it)"))
     elseif v isa Pair
         foreach(f -> _check_param(getfield(v, f), "$path.$f"; identity), fieldnames(typeof(v)))
+        # (written as the struct `Pair(first=…, second=…)`, which doesn't read back: data would be stored as text. Inside
+        # an identity, a part of its value's text, it stays as it was)
+        identity || throw(ArgumentError(
+            "the parameter $path is a Pair: a Pair is no parameter value (it would be stored as the text " *
+            "`Pair(first=…, second=…)`, a String, not as data); write a tuple `(a, b)` or a Dict (e.g. " *
+            "`Dict(:inflow => 1.5)` for `:inflow => 1.5`)"))
     elseif _declares_identity(v)
         id = _identity_of(v)
         isempty(id) && _check_type(typeof(v), path)   # (an empty identity: written as the type with its parameters)

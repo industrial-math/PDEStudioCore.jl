@@ -1072,3 +1072,44 @@ end
     # (`is_param_object` tells whether a literal reads back, as documented: these don't)
     @test is_param_object(split("He,Ar", ",")) && is_param_object([1:2, 3:5]) && !is_param_object(Any[(1.0,), (1.0, 2.0)])
 end
+
+@testset "Parameters: pairs are refused" begin
+    st_fresh()
+    hash_of(v) = calculate_hash(Dict(:bc => v))
+    # (they were stored as the String `Pair(first=…, second=…)`, which doesn't read back)
+    @test_throws r":bc is a Pair.*a tuple `\(a, b\)` or a Dict" hash_of(:inflow => 1.5)
+    @test_throws r":bc\[1\] is a Pair" hash_of([:left => :wall, :right => :open])
+    @test_throws r":bc\[1\] is a Pair" hash_of((:a => 1, 2))
+    @test_throws r":bc\[:a\] is a Pair" hash_of(Dict(:a => (:b => 1)))
+    cfg = SimulationConfig(create_param_dict(:sim_func_name => :st_flat, :k => 1, :bc => (:inflow, 1.5));
+                           varied = create_varied_dict(:bc => [(:inflow, 1.5), :inflow => 2.0]))
+    @test_throws r":bc is a Pair" generate_tasks(cfg)
+    st_save(st_params(1), 1)
+    @test_throws r":bc is a Pair" find_sim_data(Dict(:bc => :inflow => 1.5); verbose = false)
+    # the ways to write them instead; a Pair is still a literal of a file of values
+    @test get_clean_params(Dict(:bc => (:inflow, 1.5)))[:bc] === (:inflow, 1.5)
+    @test get_clean_params(Dict(:bc => Dict(:inflow => 1.5)))[:bc] == Dict(:inflow => 1.5)
+    @test str2val(param_literal(:inflow => 1.5)) === (:inflow => 1.5) && !is_param_object(:inflow => 1.5)
+    # the rule: an accepted value that is no text and holds nothing of one's own (stored as text by design) reads back as
+    # data, never as the String of its text (a compact corpus; the values that read back keep their hashes, pinned above)
+    own(v) = occursin(r"StColor|st_red", repr(v))   # (an enum and its type: stored as text by design)
+    blocks = Any[1, 1.5, 0.1f0, true, "a", SubString("ab", 1, 1), :s, 'c', Int64, Val{:x}(), Vector{Real}, st_red, 1:2,
+                 split("a,b", ","), [1:2], [(1.0,), (1.0, 2.0)], :a => 1, Vector{<:Real}, StColor, SVector(1.0, 2.0)]
+    corpus = Any[(x,) for x in blocks]   # (tuples of two: each type compiles, a minute in all)
+    for x in blocks, y in blocks
+        append!(corpus, (Any[x, y], [x, y], Dict(:k => x, :l => y)))
+    end
+    accepted, text = 0, Any[]
+    for v in corpus
+        c = try
+            get_clean_params(Dict(:v => v))[:v]
+        catch e
+            e isa ArgumentError || rethrow()
+            continue
+        end
+        accepted += 1
+        c isa String && !own(v) && push!(text, v)
+    end
+    @test isempty(text)
+    @test 500 < accepted < length(corpus)
+end

@@ -77,11 +77,12 @@ end
 Whether the parameter value `v` is an *object*: a value a file of values can only hold as text, because its literal
 ([`param_literal`](@ref)) doesn't read back as the value. These are structs (with an identity, see
 [`@param_struct`](@ref)), enums and containers holding one, and values beyond the size limits of [`str2val`](@ref)
-(more than 10^6 elements, more than 32 levels of nesting). Numbers, text, Symbols, `nothing`, tuples, pairs, arrays
-and dictionaries of them are data.
+(more than 10^6 elements, more than 32 levels of nesting). Numbers, text, Symbols, `nothing`, tuples, arrays and
+dictionaries of them are data.
 
 For a value that isn't a parameter value (the store refuses it: [`calculate_hash`](@ref) throws an `ArgumentError`),
-it only tells whether its literal reads back: a container whose element type the store can't read back is `true`
+it only tells whether its literal reads back: a pair is `false` (`:a => 1` is a literal of a file of values, but no
+parameter value: write a tuple or a `Dict`), a container whose element type the store can't read back is `true`
 (`split("He,Ar", ",")`, `[1:2, 3:5]`, `[(1.0,), (1.0, 2.0)]`), though it is no object either (write
 `String.(split(…))`, `collect.(…)`, `Any[…]`; see "What identifies a parameter value" in the manual).
 
