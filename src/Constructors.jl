@@ -148,7 +148,8 @@ registry is copied into the dataset and `:Solution` is coupled to `u` automatica
 - `xmins`, `xmaxs`, `tmin`, `tmax`: override the bounding box (defaults: extent of the data).
   The integration measure (`domain.spacing`) of grids is always derived from the axes themselves. Particles get the
   equivalent spacing `(V / N)^(1/DS)` of the box (volume `V`) and the largest particle count `N`; their statistics use
-  the box of `xmins`/`xmaxs` where given, else the box of the first time step, over the particle count of each step.
+  the box of `xmins`/`xmaxs` where given, else the box of the first time step, over the particle count of each step,
+  unless the data has particle volumes (a statistic `:volumes`, see [`add_stat!`](@ref)): then the volumes.
 - `metadata`: information about the run that isn't data (e.g. `Dict(:iterations => 412, :converged => true)`),
   stored in the dataset's `metadata` field (copied) and saved with it; it is not plotted.
 

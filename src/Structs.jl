@@ -200,7 +200,7 @@ Metadata describing the bounding box and dimension layout of a dataset. `T` is t
 - `mins`, `maxs::SVector{D, T}`: bounding box of the domain.
 - `spacing::SVector{D, T}`: mean node spacing per axis (used as integration measure). Particle data: the equivalent
   spacing of the box and the largest particle count; its statistics get the spacing of the domain's box over the
-  particle count of each time step.
+  particle count of each time step (or, with a statistic `:volumes`, the particle volumes as `measure`).
 - `time_dim::Union{Nothing, Symbol}`: the time axis (always the last one), or `nothing` for static data.
 - `stat_registry::StatRegistry`: the dimensions kept by each statistic of this dataset.
 

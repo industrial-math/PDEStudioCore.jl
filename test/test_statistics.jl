@@ -255,3 +255,238 @@ end
     @test !haskey(conv.stats, :stale_profile)
     delete_stat!(:stale_profile)
 end
+
+# --- Particle volumes as the integration measure ------------------------------------------------------------------
+
+# A 1-D cloud of the centres of the cells with the widths `w` (scaled to [a, b]): positions and exact cell volumes
+function vt_cells(w, a = 0.0, b = 1.0)
+    e = a .+ (b - a) .* [0.0; cumsum(w) ./ sum(w)]
+    return [SVector((e[i] + e[i + 1]) / 2) for i in eachindex(w)], diff(e)
+end
+# The same in 2-D: the tensor product of the cells of `wx` on [0, 1] and `wy` on [0, 2]
+function vt_cells2(wx, wy)
+    (xc, hx), (yc, hy) = vt_cells(wx), vt_cells(wy, 0.0, 2.0)
+    return vec([SVector(x[1], y[1]) for x in xc, y in yc]), vec([a * b for a in hx, b in hy])
+end
+const VT_WIDTHS = [[1.0, 2.0, 0.5, 3.0, 1.5], [0.7, 1.0, 1.3, 2.0, 0.4, 0.9, 1.1, 2.2], [1.0, 4.0, 2.0]]   # 5, 8, 3 particles
+vt_ref(xt) = SVector(1 + xt[1], xt[1]^2 - xt[2])
+const VT_WARN = Base.CoreLogging.Warn
+
+# Statistics that use the measure, or not (`VT_SEEN` records what they get)
+const VT_SEEN = Tuple{Symbol, Any}[]
+const VT_LOCK = ReentrantLock()
+vt_seen!(name, m) = lock(() -> push!(VT_SEEN, (name, m)), VT_LOCK)
+PDEStudioCore.calc_stat(::Val{:vt_plain}, fixed, u, domain) =                   # (without the keyword: as before)
+    (vt_seen!(:vt_plain, nothing); sum(u) * get_integration_measure(:vt_plain, domain))
+PDEStudioCore.calc_stat(::Val{:vt_kw}, fixed, u, domain; measure) = (vt_seen!(:vt_kw, measure); sum(u .* measure))
+PDEStudioCore.calc_stat(::Val{:vt_refkw}, fixed, u, ana, domain; measure) =
+    (vt_seen!(:vt_refkw, measure); sum(map((v, a) -> abs.(v - a), u, ana) .* measure))
+PDEStudioCore.calc_stat(::Val{:vt_any}, fixed, u, domain; kwargs...) = (vt_seen!(:vt_any, values(kwargs)); 0.0)
+PDEStudioCore.calc_stat(::Val{:vt_total}, fixed, u, domain; measure) = sum(u .* measure)   # (kept: none)
+PDEStudioCore.calc_stat(::Val{:vt_point}, fixed, u, domain; measure) = (vt_seen!(:vt_point, measure); u[1])   # (kept: all)
+
+@testset "Weighted sums and L2 norms: one weight per value" begin
+    @test PDEStudioCore._wide_sum(identity, [SVector(1.0, 2.0), SVector(3.0, 4.0)], [0.5, 2.0]) == SVector(6.5, 9.0)
+    @test PDEStudioCore._wide_sum((v, a) -> v - a, [SVector(1.0f0)], [SVector(3.0f0)], Float32[2]) === SVector(-4.0)
+    @test PDEStudioCore._wide_sum(identity, SVector{1, Float32}[], Float32[]) === SVector(0.0)
+    @test_throws DimensionMismatch PDEStudioCore._wide_sum(identity, [SVector(1.0)], [1.0, 2.0])
+    # L2: the weights inside the sum, rescaled where the squares overflow or underflow
+    l2v(u, m) = PDEStudioCore._wide_l2(v -> abs.(v), m, u)
+    @test l2v([SVector(1e200, NaN), SVector(1e200, 1.0)], [0.5, 2.0]) ≈ SVector(sqrt(2.5) * 1e200, NaN) nans = true
+    @test l2v([SVector(1e-200), SVector(3e-200)], [4.0, 1.0])[1] ≈ sqrt(13.0) * 1e-200
+    @test l2v([SVector(1.0, 2.0), SVector(3.0, 4.0)], [1.0, 1.0]) ≈ l2v([SVector(1.0, 2.0), SVector(3.0, 4.0)], 1.0)
+    @test l2v(SVector{1, Float64}[], Float64[]) == SVector(0.0)
+    @test_throws ArgumentError l2v([SVector(1.0)], [-1.0])
+end
+
+@testset "Custom statistics get the integration measure through the keyword `measure`" begin
+    xs, vs = first.(vt_cells.(VT_WIDTHS)), last.(vt_cells.(VT_WIDTHS))
+    t = [0.0, 0.2, 1.0]
+    u = [[SVector(1.0, p[1]) for p in x] for x in xs]
+    names = (:vt_plain, :vt_kw, :vt_refkw, :vt_any, :vt_point)
+    foreach(n -> register_stat!(n, n === :vt_point ? :all : :time), names)
+    try
+        seen(name) = [m for (n, m) in VT_SEEN if n === name]
+        with = create_sim_data(xs, u, t, ParamDict())
+        add_stat!(with, :volumes, vs, :all)
+        without = create_sim_data(xs, u, t, ParamDict())
+        grid = advection_solver_1d(create_param_dict(:N => 12, :scheme => "upwind", :cfl => 0.5, :vt_custom => true))
+        # particle data with volumes: a vector per step (in at least Float64), in both layers; without the keyword: as
+        # before; a method with `kwargs...` gets it too
+        empty!(VT_SEEN)
+        calculate_all_stats!(with, vt_ref; save = false)
+        @test length(seen(:vt_kw)) == 3 && all(m -> m isa Vector{Float64}, seen(:vt_kw))
+        @test sort(seen(:vt_kw); by = length) == sort(vs; by = length)
+        @test all(m -> m isa Vector{Float64}, seen(:vt_refkw)) && length(seen(:vt_refkw)) == 3
+        @test all(isnothing, seen(:vt_plain)) && length(seen(:vt_plain)) == 3
+        @test all(m -> m isa NamedTuple{(:measure,)}, seen(:vt_any))
+        @test with.stats[:vt_kw] ≈ with.stats[:mass]
+        @test all(m -> m === 1.0, seen(:vt_point)) && length(seen(:vt_point)) == 16   # (one value per particle: no integration)
+        # without volumes, and on grids: a number, the one `get_integration_measure` gives
+        empty!(VT_SEEN)
+        calculate_all_stats!(without, vt_ref; save = false)
+        @test all(m -> m isa Float64, seen(:vt_kw)) && all(m -> m isa Float64, seen(:vt_refkw))
+        @test without.stats[:vt_kw] ≈ without.stats[:vt_plain]   # (the same measure)
+        empty!(VT_SEEN)
+        calculate_all_stats!(grid, exact_advection; save = false)
+        @test all(m -> m === grid.domain.spacing[1], seen(:vt_kw)) && all(m -> m isa Float64, seen(:vt_refkw))
+        @test grid.stats[:vt_kw] ≈ grid.stats[:vt_plain]
+        # the statistic without the keyword is unchanged by the volumes
+        @test isequal(with.stats[:vt_plain], without.stats[:vt_plain])
+        @test stat_layer(with, :vt_kw) === :simulation && stat_layer(with, :vt_refkw) === :reference
+    finally
+        foreach(delete_stat!, names)
+    end
+end
+
+@testset "Particle volumes: the integration measure of particle data that has them" begin
+    xs, vs = first.(vt_cells.(VT_WIDTHS)), last.(vt_cells.(VT_WIDTHS))
+    t = [0.0, 0.2, 1.0]
+    u = [[SVector(1.0, p[1]) for p in x] for x in xs]
+    # (a) a non-uniform 1-D cloud whose particle count changes: a field of ones has the length of the domain at every
+    # step, a linear field the integral of the midpoint rule (exact); with and without bound overrides (the volumes
+    # count, not the box)
+    for kw in ((;), (; xmins = (0,), xmaxs = (1,)))
+        d = create_sim_data(xs, u, t, ParamDict(); kw...)
+        add_stat!(d, :volumes, vs, :all)
+        calculate_all_stats!(d, vt_ref; save = false)
+        @test all(m -> m ≈ SVector(1.0, 0.5), d.stats[:mass])
+        @test d.stats[:mass][3] == SVector(sum(vs[3]), sum(first.(xs[3]) .* vs[3]))   # (the weighted sum itself)
+    end
+
+    # (b) 2-D: ones integrate to the area 2, x y to 1/2 · 2 (midpoint rule on rectangles: exact for bilinear fields)
+    (x1, v1), (x2, v2) = vt_cells2([1.0, 2.0, 1.5], [1.0, 3.0, 2.0, 1.0]), vt_cells2([2.0, 1.0], [1.0, 1.0, 0.5])
+    u2 = [[SVector(1.0, p[1] * p[2]) for p in x] for x in (x1, x2)]
+    d2 = create_sim_data([x1, x2], u2, [0.0, 1.0], ParamDict())
+    add_stat!(d2, :volumes, [v1, v2], :all)
+    calculate_all_stats!(d2; save = false)
+    @test all(m -> m ≈ SVector(2.0, 1.0), d2.stats[:mass])
+
+    # (c) a statistic that keeps no dimension is the sum over the steps times the time spacing (here (1 - 0) / 2)
+    register_stat!(:vt_total, Symbol[])
+    try
+        d = create_sim_data(xs, u, t, ParamDict())
+        add_stat!(d, :volumes, vs, :all)
+        calculate_all_stats!(d, vt_ref; save = false)
+        @test d.stats[:vt_total] ≈ sum(d.stats[:mass]) * 0.5
+        @test d.stats[:vt_total] ≈ SVector(1.5, 0.75)
+        # the preset's space-time mass ratio, by hand
+        a = [vt_ref.(SVector.(first.(xs[n]), t[n])) for n in 1:3]
+        num = sum(sum(u[n] .* vs[n]) for n in 1:3) * 0.5
+        den = sum(sum(a[n] .* vs[n]) for n in 1:3) * 0.5
+        @test d.stats[:spacetime_relative_mass] ≈ num ./ den
+    finally
+        delete_stat!(:vt_total)
+    end
+
+    # (d) norms and error statistics against weighted sums by hand
+    w = [[SVector(sin(5p[1]) - 0.2n, 2 + p[1]) for p in xs[n]] for n in 1:3]
+    function check_norms(d, w, vs, t; rtol)
+        for n in eachindex(t)
+            a = [vt_ref(SVector(p[1], t[n])) for p in d.x[n]]
+            W, V, A = [Float64.(q) for q in w[n]], Float64.(vs[n]), [Float64.(q) for q in a]
+            l1(f) = sum(map(f, W, A) .* V)
+            l2(f) = sqrt.(sum(map((q, b) -> abs2.(f(q, b)), W, A) .* V))
+            @test d.stats[:l1norm][n] ≈ l1((q, b) -> abs.(q)) rtol = rtol
+            @test d.stats[:l2norm][n] ≈ l2((q, b) -> q) rtol = rtol
+            @test d.stats[:l1error][n] ≈ l1((q, b) -> abs.(q - b)) rtol = rtol
+            @test d.stats[:l2error][n] ≈ l2((q, b) -> q - b) rtol = rtol
+            @test d.stats[:relative_l1error][n] ≈ l1((q, b) -> abs.(q - b)) ./ l1((q, b) -> abs.(b)) rtol = rtol
+            @test d.stats[:relative_l2error][n] ≈ l2((q, b) -> q - b) ./ l2((q, b) -> b) rtol = rtol
+            @test d.stats[:mass_signed_error][n] ≈ l1((q, b) -> q) - l1((q, b) -> b) rtol = rtol
+            @test d.stats[:mass_error][n] ≈ abs.(l1((q, b) -> q) - l1((q, b) -> b)) rtol = rtol
+            @test d.stats[:relative_mass][n] ≈ l1((q, b) -> q) ./ l1((q, b) -> b) rtol = rtol
+        end
+    end
+    for T in (Float64, Float32)
+        d = create_sim_data([SVector{1, T}.(x) for x in xs], [[SVector{2, T}(q) for q in s] for s in w], T.(t), ParamDict())
+        add_stat!(d, :volumes, [T.(v) for v in vs], :all)
+        calculate_all_stats!(d, vt_ref; save = false)
+        @test eltype(d.stats[:l2norm]) == SVector{2, T}
+        check_norms(d, [[SVector{2, T}(q) for q in s] for s in w], [T.(v) for v in vs], t; rtol = T === Float64 ? 1e-12 : 1e-5)
+    end
+    # extreme scales: the squares overflow or underflow, the L2 norms are rescaled (the weights stay inside the sum)
+    for s in (1e170, 1e-170)
+        ws = [[SVector(s * (1 + p[1]), s * n) for p in xs[n]] for n in 1:3]
+        d = create_sim_data(xs, ws, t, ParamDict())
+        add_stat!(d, :volumes, vs, :all)
+        calculate_all_stats!(d; save = false)
+        for n in 1:3, c in 1:2
+            @test d.stats[:l2norm][n][c] ≈ Float64(sqrt(sum(big(q[c])^2 * big(v) for (q, v) in zip(ws[n], vs[n])))) rtol = 1e-12
+        end
+    end
+    # Float16 data: the volumes and values in Float64 while summed
+    h = create_sim_data([SVector{1, Float16}.(x) for x in xs], [[SVector{1, Float16}(300) for _ in x] for x in xs], Float16.(t),
+                        ParamDict())
+    add_stat!(h, :volumes, [Float16.(v) for v in vs], :all)
+    calculate_all_stats!(h; save = false)
+    @test all(n -> isapprox(h.stats[:l2norm][n][1], 300 * sqrt(sum(Float64.(Float16.(vs[n])))); rtol = 1e-3), 1:3)
+
+    # (h) static particles: the volumes, no time spacing
+    st = create_sim_data(xs[2], [SVector(2.0, p[1]) for p in xs[2]], ParamDict())
+    add_stat!(st, :volumes, [vs[2]], :all)
+    calculate_all_stats!(st, x -> SVector(2.0, 0.0); save = false)
+    @test st.stats[:mass] ≈ SVector(2.0, 0.5) && st.stats[:l1error] ≈ SVector(0.0, 0.5)
+
+    # static vectors of volumes: the first component counts; particles whose position isn't finite (that left) count 0
+    d = create_sim_data(xs, u, t, ParamDict())
+    add_stat!(d, :volumes, [[SVector(v, 99.0) for v in s] for s in vs], :all)
+    calculate_all_stats!(d; save = false)
+    @test all(m -> m ≈ SVector(1.0, 0.5), d.stats[:mass])
+    xn = deepcopy(xs); xn[2] = [xn[2]; [SVector(NaN)]]
+    d = create_sim_data(xn, [[SVector(1.0, isfinite(p[1]) ? p[1] : 7.0) for p in x] for x in xn], t, ParamDict())
+    add_stat!(d, :volumes, [vs[1], [vs[2]; NaN], vs[3]], :all)
+    @test_logs min_level = VT_WARN calculate_all_stats!(d; save = false)   # (usable: no warning)
+    @test d.stats[:mass][2] ≈ SVector(1.0, 0.5)
+end
+
+@testset "Particle volumes: fallbacks to the uniform measure, with one warning" begin
+    xs, vs = first.(vt_cells.(VT_WIDTHS)), last.(vt_cells.(VT_WIDTHS))
+    t = [0.0, 0.2, 1.0]
+    u = [[SVector(1.0, p[1]) for p in x] for x in xs]
+    base = create_sim_data(xs, u, t, ParamDict())
+    calculate_all_stats!(base, vt_ref; save = false)
+    registered = sort!([k for k in keys(base.stats) if haskey(get_stat_registry(), k)])
+    uniform(d) = all(k -> isequal(d.stats[k], base.stats[k]), registered) && Set(registered) ⊆ keys(d.stats)
+    function bad(f)   # a copy of the data, its volumes set by `f`
+        d = create_sim_data(xs, u, t, ParamDict())
+        f(d)
+        return d
+    end
+    set!(value, kept = :all) = d -> (d.stats[:volumes] = value; d.domain.stat_registry[:volumes] = kept)
+    cases = [
+        "keeps only time" => bad(d -> add_stat!(d, :volumes, sum.(vs), :time)),
+        "no kept dimensions recorded" => bad(d -> d.stats[:volumes] = vs),
+        "a step with another count" => bad(set!([vs[1], vs[2][1:7], vs[3]])),
+        "a negative volume" => bad(set!([vs[1], [vs[2][1:7]; -0.1], vs[3]])),
+        "a NaN volume" => bad(set!([vs[1], vs[2], [vs[3][1:2]; NaN]])),
+        "an infinite volume" => bad(set!([[Inf; vs[1][2:end]], vs[2], vs[3]])),
+    ]
+    for (what, d) in cases
+        @test_logs (:warn, r":volumes.*uniform") min_level = VT_WARN calculate_all_stats!(d, vt_ref; save = false)
+        @test uniform(d)
+    end
+    # a pass with nothing to evaluate uses no measure: no warning (without a reference: with one, it evaluates the
+    # reference layer again)
+    @test_logs min_level = VT_WARN calculate_all_stats!(last(cases[end]); save = false)
+
+    # a registered statistic :volumes is computed by the statistics pass, not the solver's data
+    register_stat!(:volumes, :all)
+    try
+        @eval PDEStudioCore.calc_stat(::Val{:volumes}, fixed, u, domain) = 1.0
+        d = create_sim_data(xs, u, t, ParamDict())
+        calculate_all_stats!(d, vt_ref; save = false)   # (computes :volumes)
+        @test_logs (:warn, r":volumes.*registered") min_level = VT_WARN calculate_all_stats!(d, vt_ref; force_overwrite = true, save = false)
+        @test all(k -> isequal(d.stats[k], base.stats[k]), registered)
+    finally
+        delete_stat!(:volumes)
+    end
+
+    # grid data never uses a statistic :volumes
+    params = create_param_dict(:N => 12, :scheme => "upwind", :cfl => 0.5, :vt_grid => true)
+    g, gv = advection_solver_1d(params), advection_solver_1d(params)
+    add_stat!(gv, :volumes, fill(0.5, size(gv.u)), :all)
+    calculate_all_stats!(g, exact_advection; save = false)
+    @test_logs min_level = VT_WARN calculate_all_stats!(gv, exact_advection; save = false)
+    @test all(k -> isequal(g.stats[k], gv.stats[k]), keys(g.stats))
+end

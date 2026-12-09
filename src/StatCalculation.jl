@@ -63,7 +63,10 @@ get_kept_indices(stat::Symbol, domain::DomainInfo) = _kept_indices(get_kept_dims
 """
     get_integration_measure(stat::Symbol, domain::DomainInfo)
 
-Product of the spacings of all dimensions that `stat` integrates out (e.g. `dx * dy`).
+Product of the spacings of all dimensions that `stat` integrates out (e.g. `dx * dy`). For grids and for particle data
+without volumes it is the measure the statistics pass gives a statistic (the `domain` it passes to `calc_stat` has the
+spacing of the time step, see "Lagrangian Data" in the manual). Particle data with volumes (a statistic `:volumes`) has
+one weight per particle: a `calc_stat` gets that measure through its keyword `measure` (see [`calc_stat`](@ref)).
 """
 function get_integration_measure(stat::Symbol, domain::DomainInfo{D, T}) where {D, T}
     kept = get_kept_dims(stat, domain)
@@ -77,7 +80,7 @@ end
 # For statistics (the presets): `get_integration_measure` and the sums `∑ f(v) * measure` over the field values `v`
 # (and the reference's `a`) in at least Float64 (`_wide`), so the squares and sums of Float16 data don't overflow where
 # the result doesn't. Float64 data is summed exactly as `sum(map(...))`. `_narrow` converts a result back to the data's
-# precision.
+# precision. A vector `measure` (particle volumes, see `calc_stat`) has one weight per value: `∑ f(v_p) * measure[p]`.
 _wide_measure(stat::Symbol, domain::DomainInfo{D, T}) where {D, T} =
     (kept = get_kept_dims(stat, domain); prod((_wide(domain.spacing[d]) for d in 1:D if !(domain.dim_keys[d] in kept)); init = _wide(one(T))))
 function _wide_sum(f, u, measure)
@@ -88,6 +91,18 @@ function _wide_sum(f, u, ana, measure)
     isempty(u) && return zero(f(_wide.(zero(eltype(u))), _wide.(zero(eltype(u)))) .* measure)
     return sum(map((v, a) -> f(_wide.(v), _wide.(a)) .* measure, u, ana))
 end
+function _wide_sum(f, u, measure::AbstractVector)
+    _check_weights(u, measure)
+    isempty(u) && return zero(f(_wide.(zero(eltype(u)))) .* _wide(zero(eltype(measure))))
+    return sum(map((v, w) -> f(_wide.(v)) .* _wide(w), u, measure))
+end
+function _wide_sum(f, u, ana, measure::AbstractVector)
+    _check_weights(u, measure)
+    isempty(u) && return zero(f(_wide.(zero(eltype(u))), _wide.(zero(eltype(u)))) .* _wide(zero(eltype(measure))))
+    return sum(map((v, a, w) -> f(_wide.(v), _wide.(a)) .* _wide(w), u, ana, measure))
+end
+_check_weights(u, measure::AbstractVector) = length(measure) == length(u) || throw(DimensionMismatch(
+    "the measure has $(length(measure)) weights for $(length(u)) values: a vector measure has one weight per value"))
 _narrow(u, x) = map(eltype(eltype(u)), x)
 # The L2 norm `sqrt(∑ g(v)² * measure)` per component (`g` gives the magnitudes, e.g. `abs.(v - a)`) for a measure
 # that is zero or a normal float (`_l2_stat` checks it): as `_wide_sum` where nothing in the sum overflows, underflows
@@ -113,10 +128,22 @@ function _wide_l2(g, measure, us...)
     scaled = m1 .* (sqrt(measure) .* sqrt.(_wide_sum((vs...) -> abs2.(g(vs...) ./ m1), us..., one(F))))
     return map((a, b, c, u) -> u || !isfinite(c) ? a : iszero(c) ? zero(a) : fast(a, c) ? a : b, s, scaled, m, undefined)
 end
+# With one weight per value (not negative): the norm of the magnitudes `g(v_p) * √w_p` with the measure 1, so the
+# weights stay inside the sum and the rescaling above applies to the weighted magnitudes. (A weighted magnitude that
+# overflows makes the norm overflow too; one that underflows is negligible unless the norm itself is near subnormal.)
+function _wide_l2(g, measure::AbstractVector, us...)
+    _check_weights(first(us), measure)
+    all(w -> !(w < 0), measure) || throw(ArgumentError("the L2 norm needs weights that aren't negative"))
+    isempty(measure) && return _wide_l2(g, _wide(one(eltype(measure))), us...)
+    weighted = map((vs...) -> g(map(v -> _wide.(v), Base.front(vs))...) .* sqrt(_wide(last(vs))), us..., measure)
+    return _wide_l2(identity, one(eltype(eltype(weighted))), weighted)
+end
 # The L2 norm of a registered statistic. Its integration measure, the product of the spacings of the dimensions it
 # integrates out, must stay in the range of normal floats (or be zero) while it is formed: outside it the norm can't be
-# computed reliably, and that is an error (grids with such spacings aren't supported by the L2 statistics)
-function _l2_stat(g, stat::Symbol, domain::DomainInfo{D, T}, us...) where {D, T}
+# computed reliably, and that is an error (grids with such spacings aren't supported by the L2 statistics). `measure`:
+# the one `calc_stat` got (a number is the product of the spacings; a vector holds a weight per value, see `_wide_l2`).
+function _l2_stat(g, stat::Symbol, domain::DomainInfo{D, T}, us...; measure = nothing) where {D, T}
+    measure isa AbstractVector && return _wide_l2(g, measure, us...)
     kept = get_kept_dims(stat, domain)
     p, zero_spacing = _wide(one(T)), false
     for d in 1:D
@@ -129,7 +156,11 @@ function _l2_stat(g, stat::Symbol, domain::DomainInfo{D, T}, us...) where {D, T}
             "$(Tuple(domain.spacing[i] for i in 1:D if !(domain.dim_keys[i] in kept)))) leaves the range of " *
             "$(typeof(p)): the L2 statistics need it, and its partial products, between floatmin and floatmax"))
     end
-    return _wide_l2(g, _wide_measure(stat, domain), us...)
+    measure === nothing && return _wide_l2(g, _wide_measure(stat, domain), us...)
+    (iszero(measure) || (isfinite(measure) && measure >= floatmin(_wide(measure)))) || throw(ArgumentError(
+        "the integration measure $measure of :$stat leaves the range of normal floats: the L2 statistics need it " *
+        "between floatmin and floatmax"))
+    return _wide_l2(g, _wide(measure), us...)
 end
 
 # --- add_stat! ---------------------------------------------------------------
@@ -175,6 +206,11 @@ Numbers and arrays of numbers are converted to `SVector`s with the dataset's com
 shapes are checked against the kept axes (Eulerian) or time steps and particles (Lagrangian); a single value needs
 `kept_dims = Symbol[]`.
 
+The particle volumes of a solver, `add_stat!(data, :volumes, volumes, :all)` on particle data (one vector per time step
+with one volume per particle; for static data one such vector in a vector), are the integration measure of its
+statistics (see "Lagrangian Data" in the manual). Statistics evaluated before are not evaluated again when the volumes
+are added, removed or changed afterwards: `calculate_all_stats!(data; force_overwrite = true)` does that.
+
 Statistic names are unique: a registered name is refused (the statistics pass evaluates it). Added by a solver, by
 hand or by a post-processor, the statistic belongs to the simulation layer, or to the post-processing layer when a
 post-processor added it (see [`stat_layer`](@ref)).
@@ -206,8 +242,8 @@ function delete_stat!(data::AbstractSimData, name::Symbol)
 end
 
 """
-    calc_stat(::Val{name}, fixed_coords, u, domain)
-    calc_stat(::Val{name}, fixed_coords, u, ana, domain)
+    calc_stat(::Val{name}, fixed_coords, u, domain; measure)
+    calc_stat(::Val{name}, fixed_coords, u, ana, domain; measure)
 
 Extension point for statistics registered with [`register_stat!`](@ref). Called once per retained
 slice: `fixed_coords` holds the coordinates of the kept dimensions, `u`/`ana` iterate the numerical
@@ -216,6 +252,25 @@ belongs to the simulation layer, is evaluated also without a reference and is ke
 statistic with `ana` uses the reference: it belongs to the reference layer and is only evaluated with a reference
 (see [`stat_layer`](@ref)). Must return an `SVector{M}` (or a number); `NaN`s remove the statistic. A registered statistic without a
 method is an error (the statistics of the dataset fail and are tried again on the next run), not a silent `NaN`.
+
+The keyword `measure` is optional: a method that takes it (also one with `kwargs...`) gets it on every call, a method
+without it is called without it. It is the integration measure of the values in `u`, in at least `Float64`, so that
+`sum(f.(u) .* measure)` integrates `f` over the slice:
+
+- a number for grids and for particle data without volumes, as [`get_integration_measure`](@ref)`(name, domain)`
+  gives it (1 for a statistic that keeps all dimensions);
+- for particle data with volumes (a statistic `:volumes`, see "Lagrangian Data" in the manual) a vector with one weight
+  per value of `u`: the particle's volume times the spacing of every other dimension the statistic integrates out (a
+  statistic that keeps time gets the volumes of the step; one that keeps no dimension, a single call over the
+  particles of all steps, gets each volume times the time spacing). A statistic that keeps all dimensions gets 1.
+
+Without the keyword, a statistic integrates with what `domain` gives (the uniform measure for particle data). Example:
+
+```julia
+register_stat!(:energy, :time)
+PDEStudioCore.calc_stat(::Val{:energy}, fixed, u, domain; measure = get_integration_measure(:energy, domain)) =
+    sum(map(v -> abs2.(v), u) .* measure) ./ 2
+```
 """
 calc_stat(::Val{name}, fixed_coords, u, ana, domain) where {name} = throw(ArgumentError(
     "the statistic :$name is registered (`register_stat!`), but has no `calc_stat(::Val{:$name}, fixed_coords, u, ana, " *
@@ -323,11 +378,16 @@ function _apply_stat_plan!(data::AbstractSimData, plan::_StatPlan, ref_func, ref
     for n in union(plan.sim_due, plan.ref_due)
         reg[n] = registry[n] isa Vector ? copy(registry[n]) : registry[n]
     end
+    # The particle volumes as the integration measure, if the data has usable ones (once per pass: all statistics of
+    # the dataset use the same measure)
+    volumes, unusable = isempty(plan.sim_due) && isempty(plan.ref_due) ? (nothing, nothing) : _particle_volumes(data)
+    unusable === nothing || @warn "The statistic :volumes of this particle data isn't used as the integration measure: " *
+        "$unusable. The statistics use the uniform measure (the domain's volume over the particle count)."
     # `invokelatest`: `calc_stat` methods and references defined after the caller started (e.g. by `set_stat_preset!`
     # inside a function) are visible
     function evaluate!(layer, names, u_ana)
         for n in names
-            result = Base.invokelatest(_calc_stat!, data, u_ana, n)
+            result = Base.invokelatest(_calc_stat!, data, u_ana, n, volumes)
             if result === nothing || is_all_nan(result)   # (no result: not defined for this kind of data, or all NaN)
                 delete!(raw, n)
                 push!(layer[:empty], n)
@@ -382,47 +442,67 @@ end
     return SVector{L, T}(ntuple(d -> axes[kept_idx[d]][I[d]], Val(L)))
 end
 
-# A statistic of the data alone (no reference: `u_ana === nothing`) has a `calc_stat` without the reference argument
+# A statistic of the data alone (no reference: `u_ana === nothing`) has a `calc_stat` without the reference argument.
+# With a `measure` (not `nothing`: the method takes the keyword, `_takes_measure`) it is passed as the keyword.
 @inline _call_stat(stat, fixed, u, ::Nothing, domain) = calc_stat(stat, fixed, u, domain)
 @inline _call_stat(stat, fixed, u, ana, domain) = calc_stat(stat, fixed, u, ana, domain)
+@inline _call_stat(stat, fixed, u, ana, domain, ::Nothing) = _call_stat(stat, fixed, u, ana, domain)
+@inline _call_stat(stat, fixed, u, ::Nothing, domain, ::Nothing) = calc_stat(stat, fixed, u, domain)
+@inline _call_stat(stat, fixed, u, ::Nothing, domain, measure) = calc_stat(stat, fixed, u, domain; measure)
+@inline _call_stat(stat, fixed, u, ana, domain, measure) = calc_stat(stat, fixed, u, ana, domain; measure)
+
+# Whether the `calc_stat` method a call with these arguments dispatches to takes the keyword `measure` (also a method
+# with `kwargs...`), in the current world. Decided once per statistic, with the types of its calls.
+function _takes_measure(stat::Val, fixed, u, ana, domain)
+    args = ana === nothing ? Tuple{typeof(stat), typeof(fixed), typeof(u), typeof(domain)} :
+                             Tuple{typeof(stat), typeof(fixed), typeof(u), typeof(ana), typeof(domain)}
+    return hasmethod(calc_stat, args, (:measure,))
+end
 @inline _slice_at(::Nothing, i) = nothing
 @inline _slice_at(slices, i) = vec(slices[i])
 
 # The statistic is passed as `Val{S}` so that the loop body is compiled once per statistic and the
 # user's `calc_stat` method is dispatched statically instead of once per slice.
 function _batch_stat_calc!(res, u_slices, ana_slices, axes, kept_idx, domain, stat::Val, ::Val{L}, ::Val{M},
-                           ::Type{T}) where {L, M, T}
+                           ::Type{T}, measure = nothing) where {L, M, T}
     cart = CartesianIndices(u_slices)
     @batch for i in eachindex(u_slices)
         I = cart[i]
         fixed_coords = _extract_coords(axes, kept_idx, I, Val(L), T)
-        res[i] = _as_svector(_call_stat(stat, fixed_coords, vec(u_slices[i]), _slice_at(ana_slices, i), domain), Val(M), T)
+        res[i] = _as_svector(_call_stat(stat, fixed_coords, vec(u_slices[i]), _slice_at(ana_slices, i), domain, measure),
+                             Val(M), T)
     end
     return res
 end
 
 """
-    _calc_stat!(sim_data, u_ana, stat_name)
+    _calc_stat!(sim_data, u_ana, stat_name[, volumes])
 
 Internal: slices the data along the kept dimensions of `stat_name` and evaluates `calc_stat` on
 every slice (multithreaded). Every result is converted to an `SVector{M, T}` (numbers are
 broadcast over the components). Returns `nothing` if the kept dimensions are not supported.
+`volumes`: the particle volumes as the integration measure (`_particle_volumes`), `nothing` for the uniform one.
 """
-function _calc_stat!(sim_data::ESimData, u_ana, stat_name::Symbol)
+function _calc_stat!(sim_data::ESimData, u_ana, stat_name::Symbol, volumes = nothing)
     # `Val(stat_name)` is a runtime value: this is the one dynamic dispatch, the kernels below are specialised.
     return _calc_stat_eulerian(sim_data, u_ana, Val(stat_name), get_kept_indices(stat_name, sim_data.domain))
 end
 
-function _calc_stat_eulerian(sim_data::ESimData{D, DS, M, T}, u_ana, stat::Val, kept_idx::Vector{Int}) where {D, DS, M, T}
+function _calc_stat_eulerian(sim_data::ESimData{D, DS, M, T}, u_ana, stat::Val{S}, kept_idx::Vector{Int}) where {D, DS, M, T, S}
+    domain = sim_data.domain
     if isempty(kept_idx)  # scalar
-        value = _call_stat(stat, SVector{0, T}(), vec(sim_data.u), u_ana === nothing ? nothing : vec(u_ana), sim_data.domain)
-        return _as_svector(value, Val(M), T)
+        u, ana = vec(sim_data.u), u_ana === nothing ? nothing : vec(u_ana)
+        measure = _takes_measure(stat, SVector{0, T}(), u, ana, domain) ? _wide_measure(S, domain) : nothing
+        return _as_svector(_call_stat(stat, SVector{0, T}(), u, ana, domain, measure), Val(M), T)
     end
     L = length(kept_idx)
     res = Array{SVector{M, T}, L}(undef, ntuple(d -> length(sim_data.axes[kept_idx[d]]), L)...)
     u_slices = eachslice(sim_data.u, dims = Tuple(kept_idx))
     ana_slices = u_ana === nothing ? nothing : eachslice(u_ana, dims = Tuple(kept_idx))
-    _batch_stat_calc!(res, u_slices, ana_slices, sim_data.axes, kept_idx, sim_data.domain, stat, Val(L), Val(M), T)
+    takes = !isempty(u_slices) && _takes_measure(stat, zero(SVector{L, T}), vec(first(u_slices)), _slice_at(ana_slices, 1),
+                                                 domain)
+    _batch_stat_calc!(res, u_slices, ana_slices, sim_data.axes, kept_idx, domain, stat, Val(L), Val(M), T,
+                      takes ? _wide_measure(S, domain) : nothing)
     return res
 end
 
@@ -460,11 +540,44 @@ function _step_domains(data::LSimData{D, DS, M, T}) where {D, DS, M, T}
     end
 end
 
-function _calc_stat!(sim_data::LSimData, u_ana, stat_name::Symbol)
-    return _calc_stat_lagrangian(sim_data, u_ana, Val(stat_name), get_kept_dims(stat_name, sim_data.domain))
+# The particle volumes of a dataset as its integration measure: `(volumes, nothing)` with one vector per time step (the
+# first component of the statistic `:volumes`, in at least Float64; 0 for a particle whose position isn't finite, it
+# isn't in the domain), `(nothing, reason)` where a statistic `:volumes` can't be used, `(nothing, nothing)` without
+# one (and for grids: they never use it). Usable volumes keep all dimensions (one value per particle and time step),
+# are the solver's data (not a registered statistic, which the statistics pass evaluates) and are finite and not
+# negative at the particles with finite positions.
+_particle_volumes(::AbstractSimData) = nothing, nothing
+function _particle_volumes(data::LSimData{D, DS, M, T}) where {D, DS, M, T}
+    haskey(_raw_stats(data), :volumes) || return nothing, nothing
+    value, domain = _raw_stats(data)[:volumes], data.domain
+    haskey(get_stat_registry(), :volumes) && return nothing, "it is a registered statistic (evaluated by the statistics " *
+        "pass); the volumes come from the solver's data"
+    length(get_kept_dims(:volumes, domain)) == length(domain.dim_keys) || return nothing, "it doesn't keep all " *
+        "dimensions (kept: $(repr(get(domain.stat_registry, :volumes, nothing)))); it needs one value per particle and time step"
+    (_is_particle_field(value, data) && all(s -> eltype(s) <: Union{Real, SVector{<:Any, <:Real}}, value)) ||
+        return nothing, "it has no value per particle at every time step (one vector per step with one entry per particle)"
+    W = typeof(_wide(zero(T)))
+    volumes = map(eachindex(data.x)) do n
+        W[all(isfinite, p) ? _wide(first(v)) : zero(W) for (p, v) in zip(data.x[n], value[n])]
+    end
+    for n in eachindex(volumes), (p, v) in enumerate(volumes[n])
+        (isfinite(v) && v >= 0) || return nothing, "the volume of particle $p at time step $n is $v (a particle with a " *
+            "finite position needs a finite volume that isn't negative)"
+    end
+    return volumes, nothing
 end
 
-function _calc_stat_lagrangian(sim_data::LSimData{D, DS, M, T}, u_ana, stat::Val{S}, kept::Vector{Symbol}) where {D, DS, M, T, S}
+function _calc_stat!(sim_data::LSimData, u_ana, stat_name::Symbol, volumes = first(_particle_volumes(sim_data)))
+    return _calc_stat_lagrangian(sim_data, u_ana, Val(stat_name), get_kept_dims(stat_name, sim_data.domain), volumes)
+end
+
+# The measure of the values of a statistic of particle data, for `calc_stat`s that take it (`takes`, else `nothing`):
+# with volumes their weights, else the number the step's domain gives (as `get_integration_measure`)
+_step_measure(takes::Bool, ::Nothing, S::Symbol, steps, n) = takes ? _wide_measure(S, steps[n]) : nothing
+_step_measure(takes::Bool, volumes::AbstractVector, S::Symbol, steps, n) = takes ? volumes[n] : nothing
+
+function _calc_stat_lagrangian(sim_data::LSimData{D, DS, M, T}, u_ana, stat::Val{S}, kept::Vector{Symbol},
+                               volumes = nothing) where {D, DS, M, T, S}
     domain = sim_data.domain
     u = sim_data.u
     t = sim_data.t
@@ -472,27 +585,38 @@ function _calc_stat_lagrangian(sim_data::LSimData{D, DS, M, T}, u_ana, stat::Val
     steps = _step_domains(sim_data)   # (the integration measure at each time step: the domain over its particles)
 
     if isempty(kept)  # scalar over all particles (and time steps)
-        # (one call, so one measure: that of the time step with the most particles, which is every step's where the
-        # particle count doesn't change)
+        # (one call, so one uniform measure: that of the time step with the most particles, which is every step's where
+        # the particle count doesn't change; with volumes each particle's volume, times the time spacing)
         d = isempty(steps) ? domain : steps[findmin(s -> s.spacing[1], steps)[2]]
-        value = _call_stat(stat, SVector{0, T}(), reduce(vcat, u), u_ana === nothing ? nothing : reduce(vcat, u_ana), d)
-        return _as_svector(value, Val(M), T)
+        all_u, all_ana = reduce(vcat, u), u_ana === nothing ? nothing : reduce(vcat, u_ana)
+        measure = !_takes_measure(stat, SVector{0, T}(), all_u, all_ana, d) ? nothing :
+                  volumes === nothing ? _wide_measure(S, d) :
+                  D > DS ? reduce(vcat, volumes) .* _wide(domain.spacing[D]) : reduce(vcat, volumes)
+        return _as_svector(_call_stat(stat, SVector{0, T}(), all_u, all_ana, d, measure), Val(M), T)
     elseif D > DS && kept == [domain.time_dim]  # time series
         series = Vector{SVector{M, T}}(undef, Nt)
+        takes = Nt > 0 && _takes_measure(stat, SVector{1, T}(t[1]), u[1], u_ana === nothing ? nothing : u_ana[1], steps[1])
         @batch for n in 1:Nt
-            series[n] = _as_svector(_call_stat(stat, SVector{1, T}(t[n]), u[n], u_ana === nothing ? nothing : u_ana[n], steps[n]), Val(M), T)
+            measure = _step_measure(takes, volumes, S, steps, n)
+            series[n] = _as_svector(_call_stat(stat, SVector{1, T}(t[n]), u[n], u_ana === nothing ? nothing : u_ana[n],
+                                               steps[n], measure), Val(M), T)
         end
         return series
-    elseif length(kept) == D  # per-particle field
+    elseif length(kept) == D  # per-particle field (it integrates out nothing: the measure is 1, with volumes too)
         field = Vector{Vector{SVector{M, T}}}(undef, Nt)
         x = sim_data.x
+        i = findfirst(!isempty, x)
+        takes = i !== nothing && _takes_measure(stat, zero(SVector{D, T}), (u[i][1],),
+                                                u_ana === nothing ? nothing : (u_ana[i][1],), steps[i])
         @batch for n in 1:Nt
             x_n = x[n]
             d_n = steps[n]
+            measure = _step_measure(takes, nothing, S, steps, n)
             values = Vector{SVector{M, T}}(undef, length(x_n))
             for p in eachindex(x_n)
                 fixed = D > DS ? SVector{D, T}(x_n[p]..., t[n]) : SVector{D, T}(x_n[p]...)
-                values[p] = _as_svector(_call_stat(stat, fixed, (u[n][p],), u_ana === nothing ? nothing : (u_ana[n][p],), d_n), Val(M), T)
+                values[p] = _as_svector(_call_stat(stat, fixed, (u[n][p],), u_ana === nothing ? nothing : (u_ana[n][p],),
+                                                   d_n, measure), Val(M), T)
             end
             field[n] = values
         end
