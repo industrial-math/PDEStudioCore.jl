@@ -80,6 +80,11 @@ Whether the parameter value `v` is an *object*: a value a file of values can onl
 (more than 10^6 elements, more than 32 levels of nesting). Numbers, text, Symbols, `nothing`, tuples, pairs, arrays
 and dictionaries of them are data.
 
+For a value that isn't a parameter value (the store refuses it: [`calculate_hash`](@ref) throws an `ArgumentError`),
+it only tells whether its literal reads back: a container whose element type the store can't read back is `true`
+(`split("He,Ar", ",")`, `[1:2, 3:5]`, `[(1.0,), (1.0, 2.0)]`), though it is no object either (write
+`String.(split(…))`, `collect.(…)`, `Any[…]`; see "What identifies a parameter value" in the manual).
+
 Objects come from code: a file of values (PDEStudio's CSV export) marks them, and takes them from the configuration
 that the configuration's source files build (see "Source files" in the manual).
 """
