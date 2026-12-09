@@ -35,6 +35,35 @@ PDEStudioCore.@param_struct ConfigFileWall
         @test param_literal(ConfigFileWall(1)) == val2str(ConfigFileWall(1)) == "ConfigFileWall(id=1)"
     end
 
+    @testset "param_literal: arrays with an untyped element type keep their element types" begin
+        sv = SVector(1.0, 2.0)
+        data = Any[Any[0.1f0 1; 2 3], reshape(Any[sv, 1, 2, 3], 2, 2), reshape(Any[1.5f0, "a", nothing, 2], 2, 1, 2),
+                   (Any[0.1f0 1],), Dict(:m => Any[0.1f0 1]), Any[Any[0.1f0 1]], Dict(:a => [sv sv]),
+                   reshape(Any[Float16(1), 2], 1, 2), [1.0f0 2.0f0; 3.0f0 4.0f0], Dict(sv => 1)]
+        eltypes(v) = v isa Dict ? Any[eltypes(k) => eltypes(x) for (k, x) in v] : v isa Tuple ? map(eltypes, v) :
+                     v isa AbstractArray ? (size(v), map(typeof, vec(v))) : typeof(v)
+        for v in data
+            back = str2val(param_literal(v))
+            @test isequal(back, v) && typeof(back) == typeof(v) && isequal(eltypes(back), eltypes(v))
+            @test !is_param_object(v)
+        end
+    end
+
+    @testset "param_literal: type names are read back where the module isn't loaded in Main" begin
+        # (`string(T)` qualifies the names `Main` doesn't see; this runs in a session that only loads PDEStudioCore)
+        code = """
+            using PDEStudioCore
+            sv = PDEStudioCore.SVector(1.0, 2.0)
+            for v in (Dict(:a => sv), Any[sv, 1.5f0], reshape(Any[sv, 1, 2, 3], 2, 2), Dict(:a => Any[0.1f0 1]))
+                text = param_literal(v)
+                back = str2val(text)
+                println(isequal(back, v) && typeof(back) == typeof(v) && !occursin("StaticArraysCore", text))
+            end
+        """
+        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(dirname(Base.active_project())) -e $code`
+        @test split(readchomp(cmd)) == fill("true", 4)
+    end
+
     body = "SimulationConfig(create_param_dict(:N => 12, :sim_func_name => :upwind_solver), " *
            "create_method_dict(:m => create_param_dict()), [:m])"
 
@@ -222,6 +251,20 @@ PDEStudioCore.@param_struct ConfigFileWall
         @test_throws ArgumentError bundle_sources([joinpath(a, "x.jl"), joinpath(a, "x.jl")], joinpath(out, "e3"))
         @test bundle_sources(String[], joinpath(out, "none")) == (sources = String[], extra = String[])
         @test !isdir(joinpath(out, "none"))
+    end
+
+    @testset "bundle_sources: a plan that would overwrite one of its own files is refused" begin
+        root = mktempdir()
+        mkpath(joinpath(root, "fig"))
+        helper, config = joinpath(root, "params.jl"), joinpath(root, "fig", "params.jl")
+        write(helper, "# helper\n"); write(config, "# own configuration\n")
+        @test_throws ArgumentError bundle_sources([helper, config], joinpath(root, "fig"))
+        @test read(config, String) == "# own configuration\n" && read(helper, String) == "# helper\n"
+        @test !isdir(joinpath(root, "fig", "fig"))                                   # (nothing was written)
+        # an extra file is protected, too; the bundle in place (same files, same folder) stays allowed
+        @test_throws ArgumentError bundle_sources([config], joinpath(root, "fig"); extra = [helper])
+        @test read(config, String) == "# own configuration\n"
+        @test bundle_sources([config], joinpath(root, "fig")).sources == ["params.jl"]
     end
 
     @testset "bundle_digest: what identifies a bundle" begin

@@ -230,6 +230,7 @@ function generate_tasks(config::SimulationConfig)
     tasks = ParamDict[]
     seen = Dict{String, ParamDict}()
     used = Set{Symbol}()
+    used_parts = Set{Symbol}()   # (the parameters of joint keys, and the ordinary keys, some active method has)
     for method in methods
         base = method === nothing ? copy(config.shared) : assemble_params(config.shared, config.methods, method)
         ignore = method === nothing ? Symbol[] : get_ignore_keys(config.methods, method)
@@ -238,7 +239,7 @@ function generate_tasks(config::SimulationConfig)
             parts = haskey(base, k) ? nothing : _joint_parts(k)
             for pk in something(parts, [k])   # (a joint key is used if one of its parameters is)
                 base_key, _ = haskey(base, pk) ? (pk, nothing) : _split_varied_key(pk)
-                (haskey(base, base_key) && !(pk in ignore) && !(base_key in ignore)) && (push!(used, k); break)
+                (haskey(base, base_key) && !(pk in ignore) && !(base_key in ignore)) && (push!(used, k); push!(used_parts, pk))
             end
         end
         method_tasks, _ = generate_method_tasks(base, vkeys, vvals; ignore_keys = ignore)
@@ -255,7 +256,14 @@ function generate_tasks(config::SimulationConfig)
         end
     end
     for k in vkeys
-        k in used || @warn "Varied parameter :$k does not appear in the parameters of any active method and is ignored."
+        k in used || (@warn "Varied parameter :$k does not appear in the parameters of any active method and is ignored."; continue)
+        k in used_parts && continue   # (a key a method has itself, with an '&' in its name)
+        parts = _joint_parts(k)   # (a misspelled part of a joint key is dropped from every task: the same warning)
+        parts === nothing && continue
+        for pk in parts
+            pk in used_parts || @warn "Varied parameter :$pk (a part of the joint sweep :$k) does not appear in the " *
+                                      "parameters of any active method and is ignored."
+        end
     end
     return tasks
 end
@@ -303,7 +311,14 @@ function run_smart_simulation(sim_func, params::AbstractDict; force_overwrite::B
     (sim_data === nothing || sim_data isa NoSimData) && return NoSimData()
     sim_data isa AbstractSimData || throw(ArgumentError(
         "the solver must return an AbstractSimData (see `create_sim_data`), got $(typeof(sim_data))"))
-    if _param_hash(sim_data.params) != _param_hash(task_params)
+    # (parameters that aren't valid ones, e.g. a closure the solver added, differ from the task's by definition)
+    same_params = try
+        _param_hash(sim_data.params) == _param_hash(task_params)
+    catch e
+        e isa InterruptException && rethrow()
+        false
+    end
+    if !same_params
         @warn "The solver returned data whose parameters differ from the task parameters; " *
               "storing it under the task parameters so that it can be found again."
         empty!(sim_data.params)
@@ -314,6 +329,7 @@ function run_smart_simulation(sim_func, params::AbstractDict; force_overwrite::B
     md[:provenance] = _provenance(solver = sim_func, wall_time = wall_time)
     delete!(md, :postprocessed)
     delete!(md, :stat_records)   # (the solver's output: its statistics are the simulation layer's)
+    delete!(md, :derived)        # (a result made by a conversion is the task's native run)
     _save_sim_data(sim_data, true, false, Dict{String, Any}())
     return sim_data
 end
@@ -467,8 +483,9 @@ const _RESERVED_METADATA = (:provenance, :sources, :configuration_source, :stat_
 
 # Pass 3 for one post-processor: it runs on the simulation and reference layers only (its own earlier statistics and
 # those of other post-processors are taken out while it runs), may add statistics and metadata, and must leave the
-# solution, the parameters and the statistics of those layers as they are (a statistic of an earlier version's file
-# What it added is recorded as its statistics (`:keys`); it replaces only its own (set aside before it runs).
+# solution, the parameters and the statistics of those layers as they are (it fails, and nothing is saved, if it
+# changes them). What it added is recorded as its statistics (`:keys`); it replaces only its own (set aside before it
+# runs). Returns (:missing | :skipped | :outdated | :ran | :failed, error message or nothing).
 function _post_task(params::ParamDict, post_func, (name, identity)::Pair, force::Bool, dry_run::Bool, on_changed::Symbol)
     try
         path = _find_file(params)

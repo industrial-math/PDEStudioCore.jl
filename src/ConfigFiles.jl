@@ -7,12 +7,12 @@
 # ------------------------------------------------------------------------------
 
 # Values `val2str` writes without their type: `Float32`/`Float16` numbers (as `1.5`, read back as `Float64`) and static
-# vectors (as `Float64[…]`, read back as `Vector`), also inside tuples, untyped vectors and dictionaries; and values
+# vectors (as `Float64[…]`, read back as `Vector`), also inside tuples, untyped arrays and dictionaries; and values
 # it writes as something else: pairs (as `Pair(first=…, second=…)`), and `nothing` and `missing` inside a container
 # (as the types `Nothing`, `Missing`).
 _needs_literal(v) = v isa Union{Float32, Float16} || v isa SVector ||
                     v isa Pair || (v isa Tuple && any(_needs_literal_inside, v)) ||
-                    (v isa AbstractVector && ((!isconcretetype(eltype(v)) && any(_needs_literal, v)) || any(_literal_inside, v))) ||
+                    (v isa AbstractArray && ((!isconcretetype(eltype(v)) && any(_needs_literal, v)) || any(_literal_inside, v))) ||
                     (v isa AbstractDict && any(p -> _needs_literal_inside(p.first) || _needs_literal_inside(p.second), v))
 _literal_inside(x) = x === nothing || x === missing || x isa Pair
 _needs_literal_inside(x) = _literal_inside(x) || _needs_literal(x)
@@ -30,12 +30,13 @@ function _literal_text(v)
     end
     if v isa AbstractDict
         entries = sort!(["$(_literal_text(k)) => $(_literal_text(x))" for (k, x) in v])
-        return "Dict{$(keytype(v)), $(valtype(v))}($(join(entries, ", ")))"
+        return "Dict{$(_type_text(keytype(v))), $(_type_text(valtype(v)))}($(join(entries, ", ")))"
     end
     elements = join(map(_literal_text, collect(v)), ", ")
-    v isa SVector && return "SA{$(eltype(v))}[$elements]"
+    v isa SVector && return "SA{$(_type_text(eltype(v)))}[$elements]"
     v isa Tuple && return length(v) == 1 ? "($elements,)" : "($elements)"
-    return (eltype(v) === Any ? "Any" : string(eltype(v))) * "[$elements]"
+    typed = _type_text(eltype(v)) * "[$elements]"
+    return ndims(v) == 1 ? typed : "reshape($typed, $(val2str(size(v))))"   # (as `val2str` writes an array)
 end
 
 """
@@ -46,7 +47,7 @@ The text of the parameter value `v` for a file of values (a CSV cell, a line of 
 hash is made of) loses the type or writes another value, the literal keeps it:
 
 - `Float32` / `Float16` numbers and static vectors are written with their type (`1.5f0`, `SA{Float64}[1.0, 2.0]`),
-  also inside tuples, untyped vectors and dictionaries;
+  also inside tuples, untyped arrays and dictionaries;
 - pairs are written as `:a => 1`, and `nothing` and `missing` as they are, also inside a container;
 - text is written as it is where it reads back as itself, and quoted otherwise (`"1e3"`, `"Float64"`, `" padded "`).
 
@@ -330,16 +331,25 @@ Returns the paths of the copies relative to `dir` (with `/` between folders, on 
 given, the configuration's own file last (`joinpath.(dir, …)` are the sources of the bundle), and the `extra` files
 that aren't sources.
 
-Files that are in place already are left as they are, other files in `dir` too. A file that doesn't exist, or files
-on different drives, are an `ArgumentError`. Data files the code reads are not part of a bundle. See
+Files that are in place already are left as they are, other files in `dir` too. A file that doesn't exist, files
+on different drives, and a bundle that would overwrite one of its own files (a copy lands on another source or extra
+file, e.g. `dir` inside the sources' folder) are an `ArgumentError`; nothing is written then. Data files the code reads are not part of a bundle. See
 [`bundle_digest`](@ref) for what identifies a bundle.
 """
 function bundle_sources(sources::AbstractVector{<:AbstractString}, dir::AbstractString;
                         extra::AbstractVector{<:AbstractString} = String[])
     isempty(sources) && return (sources = String[], extra = String[])
     plan = _bundle_plan(sources, extra)
-    for (file, name) in zip([plan.sources; plan.extra], [plan.source_names; plan.extra_names])
-        target = joinpath(abspath(dir), split(name, '/')...)
+    files = [plan.sources; plan.extra]
+    names = [plan.source_names; plan.extra_names]
+    targets = [joinpath(abspath(dir), split(name, '/')...) for name in names]
+    # (a copy must not overwrite another file of the plan, which would then be copied from its overwritten content)
+    for (i, target) in enumerate(targets), (j, other) in enumerate(files)
+        i != j && _same_file(target, other) &&
+            throw(ArgumentError("the copy of $(files[i]) would overwrite the source file $other (the folder $dir " *
+                                "lies inside the folder of the sources): bundle into a folder outside of it"))
+    end
+    for (file, target) in zip(files, targets)
         mkpath(dirname(target))
         # (a symlinked source is copied as a file: the bundle must not follow later edits)
         (ispath(target) && samefile(file, target)) || cp(file, target; force = true, follow_symlinks = true)

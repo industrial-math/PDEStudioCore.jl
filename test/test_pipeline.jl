@@ -428,3 +428,45 @@ using .ResolveSub: sub_solver
                               reference = :delete_sim_data)
     @test (@test_logs (:warn, r"imported names are not accepted") PDEStudioCore.resolve_dynamic_function(config.reference)) === nothing
 end
+
+# --- solvers of the pipeline fixes (top level so they resolve by name) ---
+function conv_result_solver(p)
+    x = collect(range(0.0, 1.0, length = 21)); t = [0.0, 0.5, 1.0]
+    return resample_eulerian(create_sim_data(x, [sin(xi) + tj for xi in x, tj in t], t, p), (11, 3))
+end
+
+@testset "A solver result made by a conversion is stored as a native run" begin
+    set_save_path!(mktempdir())
+    p = Dict(:N => 21, :sim_func_name => :conv_result_solver)
+    run_all_simulations(SimulationConfig(p))
+    d = load_sim_data(p)
+    @test !haskey(d.metadata, :derived)
+    calculate_all_stats!(d)   # (the registered statistics: saved, not refused as a conversion's)
+    @test length(PDEStudioCore._stored_stat_keys(PDEStudioCore._find_file(p))) > 1
+end
+
+function adds_closure_solver(p)
+    x = [0.0, 0.5, 1.0]
+    q = copy(p)
+    q[:helper] = x -> 2x          # not a data value: can't be hashed
+    q[:small] = Int32(3)
+    return create_sim_data(x, x .+ p[:N], q)
+end
+
+@testset "A solver adding non-data values to its parameters: the result is stored under the task parameters" begin
+    set_save_path!(mktempdir())
+    p = Dict(:N => 3, :sim_func_name => :adds_closure_solver)
+    r = @test_logs (:warn, r"differ from the task parameters") match_mode = :any run_all_simulations(SimulationConfig(p))
+    @test isempty(r.failed) && r.ran == [p]
+    @test does_sim_data_exist(p) && load_sim_data(p).params[:N] == 3
+end
+
+@testset "A misspelled part of a joint sweep is warned about" begin
+    shared = Dict(:N => 40, :cell => 0.1, :sim_func_name => :advection_solver_1d)
+    c = SimulationConfig(shared; varied = create_varied_dict(joint_sweep(:N => [40, 80], :cel => [0.15, 0.1])))
+    ts = @test_logs (:warn, r"Varied parameter :cel .*joint sweep.*does not appear in the parameters of any active method and is ignored") generate_tasks(c)
+    @test [t[:N] for t in ts] == [40, 80] && all(t -> t[:cell] == 0.1, ts)   # (the tasks are as before)
+    # all parts present: no warning
+    ok = SimulationConfig(shared; varied = create_varied_dict(joint_sweep(:N => [40, 80], :cell => [0.15, 0.1])))
+    @test_logs generate_tasks(ok)
+end

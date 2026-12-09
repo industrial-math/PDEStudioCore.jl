@@ -126,3 +126,48 @@ end
     @test haskey(sim_2d.stats, :Solution)
     @test sim_2d.stats[:Solution] === sim_2d.u
 end
+
+@testset "Axes and times must be finite (NaN is not caught by the sorted check)" begin
+    for ax in ([NaN, 0.5, 1.0], [0.0, NaN, 1.0], [0.0, 0.5, NaN], [0.0, 0.5, Inf])
+        @test_throws ArgumentError("axis :x must be finite (no NaN or Inf)") create_sim_data(ax, [1.0, 2.0, 3.0], Dict(:a => 1))
+    end
+    @test_throws r"axis :t must be finite" create_sim_data([0.0, 0.5, 1.0], [1.0 1.0; 2.0 2.0; 3.0 3.0], [0.0, NaN], Dict(:a => 1))
+    @test_throws r"time vector must be finite" create_sim_data([[SVector(0.0)], [SVector(1.0)]], [[1.0], [2.0]], [0.0, NaN], Dict(:a => 2))
+    # NaN particle positions and field values stay allowed
+    @test create_sim_data([[SVector(NaN)], [SVector(1.0)]], [[1.0], [2.0]], [0.0, 1.0], Dict(:a => 3)) isa LSimData
+    @test create_sim_data([0.0, 0.5, 1.0], [1.0, NaN, 3.0], Dict(:a => 4)) isa ESimData
+end
+
+@testset "Coordinate arrays must be an ndgrid tensor grid" begin
+    x = [0.0, 0.5, 1.0]; y = [0.0, 1.0, 2.0]
+    xg = [x[i] + 0.25 * y[j] for i in 1:3, j in 1:3]   # sheared
+    yg = [y[j] for i in 1:3, j in 1:3]
+    @test_throws r"ndgrid tensor grid .*grid\[i, j\] == x\[i\]" create_sim_data((xg, yg), [xg[i, j] for i in 1:3, j in 1:3], Dict(:a => 1))
+    # a tensor grid, also built with round-off, is accepted and gives the axes
+    xt = [x[i] * (1 + 1e-13) for i in 1:3, j in 1:3]
+    d = create_sim_data((xt, yg), [x[i] + y[j] for i in 1:3, j in 1:3], Dict(:a => 2))
+    @test d.axes[1] ≈ x && d.axes[2] ≈ y
+    xe = [(0.1 * i) + (0.2 * j) - 0.2 * j for i in 1:3, j in 1:3]
+    @test create_sim_data((xe, yg), ones(3, 3), Dict(:a => 3)) isa ESimData
+    # the meshgrid (transposed) message stays
+    @test_throws r"ndgrid order" create_sim_data(([x[j] for i in 1:3, j in 1:3], [y[i] for i in 1:3, j in 1:3]), ones(3, 3), Dict(:a => 4))
+    @test_throws r"does not vary along dimension 1" create_sim_data((yg, xg), ones(3, 3), Dict(:a => 5))
+end
+
+@testset "A String and a Symbol key of the same name are an error, not a silent choice" begin
+    d = Dict{Any, Any}("N" => 1, :N => 2)
+    @test_throws r"same parameter :N" get_clean_params(d)
+    @test_throws r"same parameter :N" calculate_hash(d)
+    @test_throws r"same parameter :N" create_param_dict("N" => 1, :N => 2)
+    @test_throws r"same parameter :N" create_param_dict(:N => 2, "N" => 1)
+    @test_throws r"same parameter :N" create_method_dict(:m => d)
+    @test_throws r"same parameter :N" create_varied_dict("N" => [1], :N => [2])
+    @test_throws r"same parameter :N" SimulationConfig(d)
+    # without a collision the keys are as before
+    @test get_clean_params(Dict{Any, Any}("N" => 1, :M => 2)) == ParamDict(:N => 1, :M => 2)
+    @test create_varied_dict("N" => 1:2, :M => [3])[:N] == [1, 2]
+    # the same key given again replaces the earlier value, as in a Dict (defaults..., then an override)
+    defaults = create_param_dict(:N => 1, :cfl => 0.5)
+    @test create_param_dict(defaults..., :N => 5) == ParamDict(:N => 5, :cfl => 0.5)
+    @test create_varied_dict(:N => [1], :N => [2, 3])[:N] == [2, 3]
+end

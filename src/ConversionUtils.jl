@@ -39,7 +39,8 @@ end
 
 Internal, multithreaded inverse-distance scatter of the particles (and particle field statistics)
 of the native time steps `steps` onto a structured grid. Output slice `k` receives step `steps[k]`.
-Cells that receive no particle within the smoothing radius are set to `NaN`. The weights are `1 / max(d²/r², 1e-12)`
+Cells that receive no particle within the smoothing radius are set to `NaN`; the radius of each slice comes from the
+particle count of its own snapshot. The weights are `1 / max(d²/r², 1e-12)`
 (`d` the distance, `r` the smoothing radius), accumulated in the element type of `w_out` (at least `Float32`, see
 `convert_to_eulerian`), as are positions, spacings and distances: a particle on a grid node dominates it without an
 infinite weight, and squared distances don't overflow, also for `Float16` data.
@@ -53,18 +54,25 @@ function interpolate_to_grid!(::Val{:scatter}, u_out::AbstractArray, w_out::Abst
     mins, dx = SVector{DS, A}(s_mins), SVector{DS, A}(s_dx)
     inv_dx = one(A) ./ dx
 
-    # Smoothing radius: 1.5x the larger of the grid spacing and the mean particle spacing.
-    np0 = max(1, length(ldata.x[first(steps)]))
-    pts_per_dim = max(1.0, np0^(1 / DS) - 1.0)
-    particle_spacing = (SVector{DS, A}(s_maxs) .- mins) ./ A(pts_per_dim)
-    effective = max.(dx, particle_spacing)
-    radius2 = (norm(effective) * A(1.5))^2
-    rad_idx = sqrt(radius2) .* inv_dx
+    extent = SVector{DS, A}(s_maxs) .- mins
+    # Smoothing radius of a snapshot of `np` particles: 1.5x the larger of the grid spacing and the mean particle
+    # spacing (the particle counts may differ between snapshots), along the axes with more than one grid node. An axis
+    # with one node has no spacing (`s_dx` holds 1 there, the integration measure): it adds no length to the radius
+    # and doesn't count as a dimension of the particle spacing.
+    spread = SVector{DS, Bool}(ntuple(d -> grid_shape[d] > 1, Val(DS)))
+    n_spread = max(1, count(spread))
+    function radius2_of(np)
+        pts_per_dim = max(1.0, max(1, np)^(1 / n_spread) - 1.0)
+        effective = ifelse.(spread, max.(dx, extent ./ A(pts_per_dim)), zero(A))
+        return (norm(effective) * A(1.5))^2
+    end
 
     Threads.@threads for k in eachindex(steps)
         n = steps[k]
         x_step = ldata.x[n]
         u_step = ldata.u[n]
+        radius2 = radius2_of(length(x_step))
+        rad_idx = sqrt(radius2) .* inv_dx
         @inbounds for p in eachindex(x_step)
             pos = SVector{DS, A}(x_step[p])
             all(isfinite, pos) || continue
@@ -76,7 +84,8 @@ function interpolate_to_grid!(::Val{:scatter}, u_out::AbstractArray, w_out::Abst
                 cell_pos = mins .+ dx .* (SVector{DS, A}(Tuple(cell)) .- one(A))
                 dist2 = sum(abs2, cell_pos .- pos)
                 dist2 <= radius2 || continue
-                w = one(A) / max(dist2 / radius2, A(1e-12))
+                # (a radius of 0 on a grid of one node: only particles on the node, with the on-node weight)
+                w = one(A) / max(radius2 > 0 ? dist2 / radius2 : zero(A), A(1e-12))
                 I = D > DS ? CartesianIndex(Tuple(cell)..., k) : cell
                 w_out[I] += w
                 u_out[I] += u_step[p] * w
@@ -190,31 +199,54 @@ end
 # Eulerian resampling
 # ------------------------------------------------------------------------------
 
-_interp_kind(domain::DomainInfo, d::Int) = domain.dim_keys[d] === domain.time_dim ? Gridded(Constant()) : Gridded(Linear())
+# Whether two coordinates are equal up to the round-off `tol` of their axis (see `_stencil`)
+_same_coordinate(a, b, tol) = abs(_wide(a) - _wide(b)) <= tol
 
-function _fill_resampled!(out::AbstractArray{E, L}, itp, new_axes::Tuple) where {E, L}
+# The stencil of the new coordinate `x` on the old knots `t`: `(i, j, w)` stands for `(1 - w)·v[i] + w·v[j]`, and for
+# `v[i]` alone when `i == j`. Linear (`linear = true`) or nearest-neighbour (ties to the later knot), flat outside the
+# knots. A coordinate on a knot takes the knot's value alone: a zero weight would still carry a NaN (0·NaN = NaN).
+function _stencil(t::AbstractVector, x, linear::Bool)
+    n = length(t)
+    (n == 1 || x <= first(t)) && return (1, 1, 0.0)
+    x >= last(t) && return (n, n, 0.0)
+    i = searchsortedlast(t, x)   # t[i] <= x < t[i + 1]
+    if !linear
+        k = x - t[i] < t[i + 1] - x ? i : i + 1
+        return (k, k, 0.0)
+    end
+    # (a few units in the last place of the axis's largest coordinate: a knot computed as `x0 + i * dx` may be 5.6e-17
+    # where the new axis has 0)
+    tol = 4 * _wide(eps(max(abs(first(t)), abs(last(t)))))
+    _same_coordinate(x, t[i], tol) && return (i, i, 0.0)
+    _same_coordinate(x, t[i + 1], tol) && return (i + 1, i + 1, 0.0)
+    return (i, i + 1, Float64((_wide(x) - _wide(t[i])) / (_wide(t[i + 1]) - _wide(t[i]))))
+end
+
+# Interpolates `vals` along its dimension `d` with the stencils of the new nodes along it.
+function _resample_along(vals::AbstractArray, d::Int, stencils::Vector{Tuple{Int, Int, Float64}})
+    out = similar(vals, Base.setindex(size(vals), length(stencils), d))
     cart = CartesianIndices(out)
-    Threads.@threads for i in eachindex(out)
-        I = cart[i]
-        out[i] = itp(ntuple(k -> new_axes[k][I[k]], Val(L))...)
+    Threads.@threads for k in eachindex(out)
+        I = Tuple(cart[k])
+        i, j, w = stencils[I[d]]
+        vi = vals[CartesianIndex(Base.setindex(I, i, d))]
+        out[k] = i == j ? vi : (1 - w) * vi + w * vals[CartesianIndex(Base.setindex(I, j, d))]
     end
     return out
 end
 
 # Interpolates `values` (whose dimensions are the domain dimensions `dims`) from `old_axes` to `new_axes`:
-# linear in space, nearest-neighbour (constant) in time, flat extrapolation.
+# linear in space, nearest-neighbour (constant) in time, flat extrapolation. One dimension after the other (the
+# tensor product of the 1-D interpolations, i.e. multilinear in space): a dimension whose axis doesn't change is
+# copied exactly, and a NaN only reaches the new nodes whose interpolation uses it.
 function _resample_array(values::AbstractArray, old_axes::Tuple, new_axes::Tuple, domain::DomainInfo, dims::Tuple)
-    vals, axs = values, old_axes
-    for i in 1:length(axs)
-        if length(axs[i]) == 1  # Gridded interpolation needs two knots: duplicate singleton axes
-            vals = cat(vals, vals; dims = i)
-            axs = Base.setindex(axs, [axs[i][1], axs[i][1] + one(eltype(axs[i]))], i)
-        end
+    vals = values
+    for d in 1:length(old_axes)
+        isequal(old_axes[d], new_axes[d]) && continue
+        linear = domain.dim_keys[dims[d]] !== domain.time_dim
+        vals = _resample_along(vals, d, [_stencil(old_axes[d], x, linear) for x in new_axes[d]])
     end
-    kinds = ntuple(i -> _interp_kind(domain, dims[i]), length(dims))
-    itp = extrapolate(interpolate(axs, vals, kinds), Flat())
-    out = similar(values, map(length, new_axes))
-    return _fill_resampled!(out, itp, new_axes)
+    return vals === values ? copy(values) : vals
 end
 
 function _resample_stat(key::Symbol, value, data::ESimData, new_axes::Tuple)
@@ -242,7 +274,8 @@ end
 Resamples the solution and all statistics that keep spatial/temporal dimensions to the spacetime
 resolution `res`. Space is interpolated linearly, time with nearest-neighbour (constant)
 interpolation to avoid cross-fading between snapshots. Resampled axes are uniform and span the old
-axes' node range; axes whose resolution does not change are kept as they are.
+axes' node range; axes whose resolution does not change are kept as they are (and the values along them). A new
+node on an old node takes its value: a `NaN` node only reaches the new nodes whose interpolation uses it.
 Returns `data` itself if it already has the requested resolution.
 """
 function resample_eulerian(data::ESimData{D, DS, M, T}, res::Tuple) where {D, DS, M, T}

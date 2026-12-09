@@ -193,6 +193,65 @@ PARAMS_CONV = create_param_dict(:N => 40, :scheme => "upwind", :cfl => 0.5, :tes
         @test size(R.u) == (11, 9) && R.u[1, 1] ≈ s.u[1, 1] && R.u[end, end] ≈ s.u[end, end]
         @test resample_eulerian(s, (6, 5)) === s
     end
+
+    @testset "Resampling doesn't spread a NaN node to nodes it doesn't touch" begin
+        x = collect(0.0:4.0)
+        v = [1.0, NaN, 3.0, 4.0, 5.0]
+        s = create_sim_data(x, [SVector(a + ti) for a in v, ti in (0.0, 1.0)], [0.0, 1.0], create_param_dict(:case => "nan-resample"))
+        add_stat!(s, :profile, [SVector(a) for a in v], :x)
+        r = resample_eulerian(s, (9, 2))
+        # new nodes on old nodes keep their values; only the nodes inside a cell with the NaN node are NaN
+        expected = [1.0, NaN, NaN, NaN, 3.0, 3.5, 4.0, 4.5, 5.0]
+        @test isequal(first.(r.u[:, 1]), expected) && isequal(first.(r.stats[:profile]), expected)
+        # an axis whose resolution doesn't change is an exact copy along it
+        r2 = resample_eulerian(s, (5, 3))
+        @test isequal(r2.u[:, 1], s.u[:, 1]) && isequal(r2.u[:, 3], s.u[:, 2])
+        xs = collect(0.0:3.0)
+        u = [SVector(i == 2 && j == 2 ? NaN : xi + 10yj) for (i, xi) in enumerate(xs), (j, yj) in enumerate(xs)]
+        s2 = create_sim_data((xs, xs), u, create_param_dict(:case => "nan-resample-2d"))
+        r3 = resample_eulerian(s2, (7, 7))
+        @test [isnan(first(w)) for w in r3.u] == [2 <= i <= 4 && 2 <= j <= 4 for i in 1:7, j in 1:7]   # 9 of 49
+        @test first(r3.u[5, 1]) == 2 && first(r3.u[1, 5]) == 20 && first(r3.u[6, 6]) ≈ 27.5
+        # a knot that is 0 up to round-off (computed as x0 + i * dx) still counts as the new node 0
+        xr = [-0.3 + i * 0.1 for i in 0:6]
+        @test xr[4] != 0 && abs(xr[4]) < 1e-15
+        s3 = create_sim_data(xr, [SVector(i == 3 ? NaN : Float64(i)) for i in 1:7], create_param_dict(:case => "nan-resample-roundoff"))
+        r4 = resample_eulerian(s3, (13,))
+        @test first(r4.u[7]) == 4 && [isnan(first(w)) for w in r4.u] == [4 <= i <= 6 for i in 1:13]
+    end
+
+    @testset "The scatter radius of each time slice comes from its own snapshot" begin
+        g = range(0.0, 1.0, length = 40)
+        pts = vec([SVector(a, b) for a in g, b in g])
+        stepf(p) = p[1] < 0.5 ? 0.0 : 1.0
+        corners = [SVector(0.0, 0.0), SVector(1.0, 0.0), SVector(0.0, 1.0), SVector(1.0, 1.0)]
+        t = [0.0, 1.0]
+        la = create_sim_data([pts, pts], [stepf.(pts), stepf.(pts)], t, create_param_dict(:case => "radius-A"))
+        lb = create_sim_data([corners, pts], [stepf.(corners), stepf.(pts)], t, create_param_dict(:case => "radius-B"))
+        ea, eb = convert_to_eulerian(la, (33, 33, 2)), convert_to_eulerian(lb, (33, 33, 2))
+        # the t = 1 slice is the same whatever the particle count at t = 0
+        @test isequal(ea.u[:, :, 2], eb.u[:, :, 2])
+        @test first(eb.u[1, 17, 2]) == 0 && first(eb.u[33, 17, 2]) == 1
+    end
+
+    @testset "A scatter axis with one node adds no length to the radius" begin
+        N, M = 100, 73
+        xs = [(p - 0.5) / N for p in 1:N]
+        t = [0.0, 1.0]
+        # the same particles as 1-D data and on the line y = 0 of a plane (no extent in y: resolution 1 there)
+        line(xv, f, case) = (create_sim_data([[SVector(x) for x in xv] for _ in t], [f.(xv) for _ in t], t,
+                                             create_param_dict(:case => case)),
+                             create_sim_data([[SVector(x, 0.0) for x in xv] for _ in t], [f.(xv) for _ in t], t,
+                                             create_param_dict(:case => case * "-2d")))
+        l1, l2 = line(xs, x -> x < 0.5 ? 0.0 : 1.0, "singleton-step")
+        v1 = first.(convert_to_eulerian(l1, (M, 2)).u[:, 1])
+        v2 = first.(convert_to_eulerian(l2, (M, 1, 2)).u[:, 1, 1])
+        @test v2 ≈ v1
+        g1, g2 = line([x for x in xs if !(0.3 < x < 0.7)], x -> 1.0, "singleton-gap")   # a gap without particles
+        n1 = count(isnan, first.(convert_to_eulerian(g1, (M, 2)).u[:, 1]))
+        n2 = count(isnan, first.(convert_to_eulerian(g2, (M, 1, 2)).u[:, 1, 1]))
+        @test n1 == 27 && n2 == n1                      # empty cells are NaN in both
+    end
 end
 
 @testset "Data health checking" begin

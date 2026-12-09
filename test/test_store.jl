@@ -102,6 +102,19 @@ end
     @test delete_sim_data(Dict(:k => 1)) == [st_name(st_params(1))] && isempty(find_sim_data(; verbose = false))
 end
 
+@testset "Store: a top-level nothing is a valid filter value" begin
+    st_fresh()
+    a, b = st_save(st_params(nothing), 7), st_save(st_params(1), 9)
+    @test find_sim_data(Dict(:k => nothing); verbose = false) == [a]
+    @test size(sim_data_table(Dict(:k => nothing)), 1) == 1
+    @test delete_sim_data(Dict(:k => nothing); dry_run = true) == [a]
+    src = mktempdir()
+    foreach(f -> cp(f, joinpath(src, basename(f))), (a, b))
+    st_fresh()
+    @test last.(import_sim_data(src; filter_pairs = Dict(:k => nothing))) == [st_name(st_params(nothing))]
+    @test delete_sim_data(Dict(:k => nothing)) == [st_name(st_params(nothing))]
+end
+
 @testset "Import: the source is only read, and lies outside the data folder" begin
     dir = st_fresh()
     stored = st_save(st_params("stored"), 1)
@@ -998,4 +1011,24 @@ st_val(p, k) = (d = load_sim_data(p); haskey(d.stats, k) ? d.stats[k][1][1] : mi
     finally
         set_stat_registry!(old)
     end
+end
+
+@testset "Store: the import summary tells a duplicate source from a run stored already" begin
+    st_fresh()
+    a = st_save(create_param_dict(:k => 1, :extra => 1), 7)
+    b = st_save(create_param_dict(:k => 1, :extra => 2), 7)
+    src = mktempdir()
+    foreach(f -> cp(f, joinpath(src, basename(f))), (a, b))
+    st_fresh()
+    logs, imported = Test.collect_test_logs() do
+        import_sim_data(src; remove_keys = [:extra])
+    end
+    @test length(imported) == 1
+    summary = only(filter(l -> startswith(l.message, "Imported"), logs)).message
+    @test occursin("1 duplicate source", summary) && !occursin("stored already", summary)
+    logs, imported = Test.collect_test_logs() do   # (the run is stored now: both sources are stored already)
+        import_sim_data(src; remove_keys = [:extra])
+    end
+    summary = only(filter(l -> startswith(l.message, "Imported"), logs)).message
+    @test isempty(imported) && occursin("2 skipped (stored already)", summary) && !occursin("duplicate", summary)
 end

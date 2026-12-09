@@ -126,7 +126,7 @@ Each file contains:
 
 Other entries (e.g. written with JLD2 directly) are kept when the data is rewritten; if one of them can't be copied, the rewrite fails and the file stays as it was.
 
-The **format version** is 3 for files written by PDEStudioCore 0.5 and later; [`import_sim_data`](@ref) refuses files of earlier layouts (0.4).
+The **format version** is 4 for files written by PDEStudioCore 0.10 and later (3 for 0.5 to 0.9); [`import_sim_data`](@ref) refuses files of other formats.
 
 
 Writes are atomic: a file is written to a temporary path and renamed into place, so an interrupted run never corrupts existing data, and rewriting the data does not grow the file. This includes the bookkeeping entries of the statistics pass and cached conversions: they are written into a copy of the file that then replaces it (a changed bookkeeping entry grows the file by about its own size, a few hundred bytes to a few kB). When the data itself is rewritten, the other entries are loaded and stored again: load the packages that define the types of entries you stored yourself first, otherwise they are kept as JLD2's reconstructions (with a warning). Writers in several processes are not coordinated: if two of them rewrite the same file at once, the last rename wins. Rewriting the raw data drops stale conversion caches but keeps any other entries (including groups) you stored yourself.
@@ -142,8 +142,8 @@ load_sim_data(params, :lagrangian)            # particles
 enable_cache!(true)                           # store conversions in the file
 ```
 
-- **Eulerian → Eulerian** ([`resample_eulerian`](@ref)): linear interpolation in space, nearest-neighbour in time (no cross-fading of snapshots); statistics are resampled along the dimensions they keep. Axes whose resolution does not change (e.g. adaptive time steps) are kept as they are.
-- **Lagrangian → Eulerian** ([`convert_to_eulerian`](@ref)): inverse-distance scatter of particles and per-particle statistics; empty cells become `NaN`. Output times take the nearest recorded snapshot. The scatter accumulates in at least `Float64` with weights of up to `1e12` (a particle on a node), so values up to about `1e296` in magnitude are converted (values near `floatmax` aren't supported).
+- **Eulerian → Eulerian** ([`resample_eulerian`](@ref)): linear interpolation in space, nearest-neighbour in time (no cross-fading of snapshots); statistics are resampled along the dimensions they keep. Axes whose resolution does not change (e.g. adaptive time steps) are kept as they are, and the values along them too. A new node on an old node takes its value, so a `NaN` node only reaches the new nodes whose interpolation uses it.
+- **Lagrangian → Eulerian** ([`convert_to_eulerian`](@ref)): inverse-distance scatter of particles and per-particle statistics; empty cells become `NaN`. The smoothing radius of each output time comes from the particle count of its own snapshot. An axis with a resolution of 1 (e.g. one along which the particles have no extent) adds no length to the radius: particles on a line in a plane scatter like 1-D particles. Output times take the nearest recorded snapshot. The scatter accumulates in at least `Float64` with weights of up to `1e12` (a particle on a node), so values up to about `1e296` in magnitude are converted (values near `floatmax` aren't supported).
 - **Eulerian → Lagrangian** ([`convert_to_lagrangian`](@ref)): grid nodes become stationary particles (sharing one position vector); fields become per-particle statistics.
 
 The resolution `res` always lists every axis: the spatial resolutions followed by the number of time slices.
