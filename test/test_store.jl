@@ -800,7 +800,9 @@ PDEStudioCore.calc_stat(::Val{:st_aux}, fixed, u, domain) = first(u)   # (of the
               Dict{Symbol, Val{UInt8(1)}}(:a => Val{UInt8(1)}()))
         @test_throws r"type parameter" hash_of(v)
     end
-    for v in (Val{1}(), Val{:a}(), Val{(1, 'b')}(), StTag{:a}(), Int32, Tuple{Vararg{Int64}}, Vector{<:Real}, Val{nothing}(),
+    # (`Tuple{Vararg{Int64}}` and `Vector{<:Real}` don't read back and are refused, see "types the store can't read
+    # back" below; types of one's own with a `Vararg` or a bound are stored by their name)
+    for v in (Val{1}(), Val{:a}(), Val{(1, 'b')}(), StTag{:a}(), Int32, Tuple{Vararg{StTag}}, Vector{<:StTag}, Val{nothing}(),
               PDEStudioCore.StaticArrays.SVector{2, Float64}, [PDEStudioCore.StaticArrays.SVector(1.0, 2.0)])
         @test hash_of(v) isa String
     end
@@ -1031,4 +1033,83 @@ end
     end
     summary = only(filter(l -> startswith(l.message, "Imported"), logs)).message
     @test isempty(imported) && occursin("2 skipped (stored already)", summary) && !occursin("duplicate", summary)
+end
+
+@testset "Parameters: containers and types the store can't read back are refused" begin
+    st_fresh()
+    hash_of(v) = calculate_hash(Dict(:v => v))
+    clean(v) = get_clean_params(Dict(:v => v))[:v]
+    # (they were stored as the String of their text, and hashed as that text)
+    @test_throws r":v has elements of type SubString\{String\}.*String\.\(split" hash_of(split("He,Ar", ","))
+    @test_throws r":v has elements of type UnitRange\{Int64\}.*collect\." hash_of([1:2, 3:5])
+    @test_throws r":v has elements of type Tuple\{Float64, Vararg\{Float64\}\}.*Any\[" hash_of([(1.0,), (1.0, 2.0)])
+    @test_throws r":v is a Dict with values of type SubString\{String\}" hash_of(Dict(:a => SubString("xy", 1, 1)))
+    @test_throws r":v\[2\] has elements of type SubString" hash_of(Any[1, split("a,b", ",")])
+    @test_throws r":v\[:a\]\[1\] has elements of type UnitRange" hash_of(Dict(:a => ([1:2, 3:4],)))
+    # types as values, and in `Val{…}`: only types the reader reads (no `where` clauses or `<:` bounds)
+    for T in (Vector{T} where T <: Real, Vector{<:Real}, SubString{String}, Tuple{Vararg{Float64}}, Val{UnitRange{Int64}})
+        @test_throws r":v is the type .*, which the store can't read back" hash_of(T)
+    end
+    @test_throws r":v has the type Val\{SubString\{String\}\}, which the store can't read back" hash_of(Val{SubString{String}}())
+    @test_throws r":v\[1\] is the type" hash_of(Any[Vector{<:Real}])
+    # at every place values are checked: a sweep, a filter, the parameters of a configuration
+    cfg = SimulationConfig(create_param_dict(:sim_func_name => :st_flat, :k => 1, :species => ["He"]);
+                           varied = create_varied_dict(:species => [split("He,Ar", ","), ["He"]]))
+    @test_throws r":species has elements of type SubString" generate_tasks(cfg)
+    st_save(st_params(1), 1)   # (a filter is checked against the stored runs)
+    @test_throws r":species has elements of type SubString" find_sim_data(Dict(:species => split("He", ",")); verbose = false)
+    @test_throws r":species has elements" run_all_simulations(SimulationConfig(
+        create_param_dict(:sim_func_name => :st_flat, :k => 1, :species => split("He", ","))))
+    # the neighbouring values stay: plain text elements, a range on its own (the Vector of its elements), untyped
+    # vectors of tuples of different lengths, Dicts of plain values, and types the reader reads
+    @test hash_of(String.(split("He,Ar", ","))) == hash_of(["He", "Ar"]) && clean(String.(split("He,Ar", ","))) == ["He", "Ar"]
+    @test hash_of(1:3) == hash_of([1, 2, 3]) && hash_of(collect.([1:2, 3:5])) == hash_of([[1, 2], [3, 4, 5]])
+    @test clean(Any[(1.0,), (1.0, 2.0)]) == Any[(1.0,), (1.0, 2.0)] && clean(Any[SubString("ab", 1, 1)]) == Any["a"]
+    @test clean(Dict(:a => "x", :b => 1:2)) == Dict{Symbol, Any}(:a => "x", :b => [1, 2])
+    @test clean(Vector{Real}) === Vector{Real} && clean(Val{Tuple{Int64, Symbol}}()) === Val{Tuple{Int64, Symbol}}()
+    # types of one's own are stored by their name, as their values are (unchanged)
+    @test clean(StColor) == "StColor" && clean(Dict{Int, StColor}()) == "Dict{Int64, StColor}()" && clean([st_red]) isa String
+    # (`is_param_object` tells whether a literal reads back, as documented: these don't)
+    @test is_param_object(split("He,Ar", ",")) && is_param_object([1:2, 3:5]) && !is_param_object(Any[(1.0,), (1.0, 2.0)])
+end
+
+@testset "Parameters: pairs are refused" begin
+    st_fresh()
+    hash_of(v) = calculate_hash(Dict(:bc => v))
+    # (they were stored as the String `Pair(first=…, second=…)`, which doesn't read back)
+    @test_throws r":bc is a Pair.*a tuple `\(a, b\)` or a Dict" hash_of(:inflow => 1.5)
+    @test_throws r":bc\[1\] is a Pair" hash_of([:left => :wall, :right => :open])
+    @test_throws r":bc\[1\] is a Pair" hash_of((:a => 1, 2))
+    @test_throws r":bc\[:a\] is a Pair" hash_of(Dict(:a => (:b => 1)))
+    cfg = SimulationConfig(create_param_dict(:sim_func_name => :st_flat, :k => 1, :bc => (:inflow, 1.5));
+                           varied = create_varied_dict(:bc => [(:inflow, 1.5), :inflow => 2.0]))
+    @test_throws r":bc is a Pair" generate_tasks(cfg)
+    st_save(st_params(1), 1)
+    @test_throws r":bc is a Pair" find_sim_data(Dict(:bc => :inflow => 1.5); verbose = false)
+    # the ways to write them instead; a Pair is still a literal of a file of values
+    @test get_clean_params(Dict(:bc => (:inflow, 1.5)))[:bc] === (:inflow, 1.5)
+    @test get_clean_params(Dict(:bc => Dict(:inflow => 1.5)))[:bc] == Dict(:inflow => 1.5)
+    @test str2val(param_literal(:inflow => 1.5)) === (:inflow => 1.5) && !is_param_object(:inflow => 1.5)
+    # the rule: an accepted value that is no text and holds nothing of one's own (stored as text by design) reads back as
+    # data, never as the String of its text (a compact corpus; the values that read back keep their hashes, pinned above)
+    own(v) = occursin(r"StColor|st_red", repr(v))   # (an enum and its type: stored as text by design)
+    blocks = Any[1, 1.5, 0.1f0, true, "a", SubString("ab", 1, 1), :s, 'c', Int64, Val{:x}(), Vector{Real}, st_red, 1:2,
+                 split("a,b", ","), [1:2], [(1.0,), (1.0, 2.0)], :a => 1, Vector{<:Real}, StColor, SVector(1.0, 2.0)]
+    corpus = Any[(x,) for x in blocks]   # (tuples of two: each type compiles, a minute in all)
+    for x in blocks, y in blocks
+        append!(corpus, (Any[x, y], [x, y], Dict(:k => x, :l => y)))
+    end
+    accepted, text = 0, Any[]
+    for v in corpus
+        c = try
+            get_clean_params(Dict(:v => v))[:v]
+        catch e
+            e isa ArgumentError || rethrow()
+            continue
+        end
+        accepted += 1
+        c isa String && !own(v) && push!(text, v)
+    end
+    @test isempty(text)
+    @test 500 < accepted < length(corpus)
 end
