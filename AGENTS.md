@@ -101,3 +101,16 @@ This repository declares AI use with [aisignoff](https://www.industrial-mathemat
 Before you commit or open a pull request, run `aisignoff guide --role dev` and follow it.
 If you are reviewing a change instead, run `aisignoff guide --role review`: a reviewer only reviews and changes nothing.
 <!-- aisignoff:end -->
+
+## Orchestration
+
+State lives in files, not in any agent's memory: `.agents/state/` (tasks, decisions,
+handoff) and `.agents/runs/` (worker output). Read and change it through the `agents`
+MCP server (or the `agents` command), so that any model can take over at any time.
+
+- Start a session as orchestrator with `get_briefing`; end it with `write_handoff`.
+- Route work, don't do it: create tasks, `dispatch` them to the aliases in
+  `.agents/config.json`, check the runs, review, mark tasks done.
+- Record every decision that a later orchestrator must not undo with `add_decision`.
+- Your own memory or notes system is a cache. If it disagrees with `.agents/state/`,
+  the files win.
