@@ -397,3 +397,150 @@ function sim_data_table(match_params::AbstractDict = Dict{Symbol, Any}())
     cols = [fixed; pkeys]
     return DataFrame([c => Any[get(r, c, missing) for r in rows] for c in cols])
 end
+
+# --- A configuration from stored runs ---------------------------------------------------------------------------
+
+# Method names `config_from_files` refuses besides those of reference methods: PDEStudio's CSV scopes (a method of
+# that name isn't saved in a state CSV) and the name under which a studio shows the run of a configuration without
+# methods
+const _RESERVED_METHOD_NAMES = ("Shared", "Sweep", "Config", "default")
+
+# The canonical encoding of one normalised parameter value (part of what the hash digests): values are the same
+# parameter exactly when their encodings are equal (`true` is not `1`, `1` is not `1.0`)
+_value_identity(v) = (io = IOBuffer(); _encode(io, v); String(take!(io)))
+
+# The stored parameters of `path` and the hash its name stands for, after checking that it is a run of the store
+# (in the data folder of the save path, at its own name, in this version's format); else an `ArgumentError` that
+# says what to do
+function _stored_run(path::AbstractString, data_dir::AbstractString)
+    file = abspath(path)
+    name = basename(file)
+    ispath(file) || islink(file) || throw(ArgumentError("config_from_files: $path doesn't exist"))
+    islink(file) && throw(ArgumentError("config_from_files: $path is a symbolic link; the store keeps no links " *
+                                        "(give the file it points to, inside the data folder of the save path)"))
+    isdir(file) && throw(ArgumentError("config_from_files: $path is a folder; give its run files, e.g. " *
+                                       "`find_sim_data(; verbose = false)` for every run in the store"))
+    if !isdir(data_dir) || realpath(dirname(file)) != realpath(data_dir)
+        hint = basename(dirname(file)) == "data" ?
+               "set the save path to its store first (`set_save_path!($(repr(dirname(dirname(file)))))`), or " : ""
+        throw(ArgumentError("config_from_files: $path isn't in the data folder of the save path ($data_dir); " *
+                            hint * "copy the run into the store with `import_sim_data`"))
+    end
+    h = _filename_hash(name)
+    h === nothing && throw(ArgumentError("config_from_files: $path isn't named like a run of the store " *
+                                         "(`<hash>.jld2`); bring it in with `import_sim_data` (see `tidy_sim_data`)"))
+    v = try _file_format(file) catch; nothing end
+    v isa Integer && v != _FORMAT_VERSION &&
+        throw(ArgumentError("config_from_files: $path is a file of another format (file format $v; this version " *
+                            "reads $_FORMAT_VERSION), which isn't part of the store; see \"Data of earlier versions\""))
+    stored = _store_params(file)
+    stored === nothing && throw(ArgumentError("config_from_files: the parameters of $path can't be read"))
+    clean = _valid_stored(stored)
+    clean === nothing && throw(ArgumentError("config_from_files: the parameters stored in $path aren't valid " *
+                                             "parameters of this version"))
+    calculate_hash(clean) == h ||
+        throw(ArgumentError("config_from_files: the parameters stored in $path have another hash than its name, so " *
+                            "it isn't a run of the store; bring it in with `import_sim_data` (see `tidy_sim_data`)"))
+    return clean, h
+end
+
+function _method_labels(labels, n::Int)
+    labels === nothing && return Symbol[Symbol("run_", i) for i in 1:n]
+    labels isa Union{AbstractString, Symbol} && (labels = [labels])
+    length(labels) == n ||
+        throw(ArgumentError("config_from_files: $(length(labels)) labels for $n files; give one label per file"))
+    names = Symbol[]
+    for l in labels
+        l isa Union{AbstractString, Symbol} ||
+            throw(ArgumentError("config_from_files: the label $(repr(l)) is neither a String nor a Symbol"))
+        s = Symbol(l)
+        isempty(strip(String(s))) && throw(ArgumentError("config_from_files: a label is empty"))
+        s in names && throw(ArgumentError("config_from_files: the label :$s is given twice; each file needs its own"))
+        is_reference_method(s) &&
+            throw(ArgumentError("config_from_files: the label :$s marks a reference method (see `is_reference_method`), " *
+                                "which the pipeline and the studio skip; choose another"))
+        String(s) in _RESERVED_METHOD_NAMES &&
+            throw(ArgumentError("config_from_files: the label :$s is reserved (the names " *
+                                join(_RESERVED_METHOD_NAMES, ", ") * " are not method names); choose another"))
+        push!(names, s)
+    end
+    return names
+end
+
+"""
+    config_from_files(files; labels = nothing) -> SimulationConfig
+    config_from_files(file::AbstractString; labels = nothing) -> SimulationConfig
+
+Builds **one** [`SimulationConfig`](@ref) from runs in the store, one method per file, from the parameters stored in
+the files: to look at stored runs (e.g. in PDEStudio) without the code or configuration that made them. Only the
+lightweight `"params"` entry of each file is read; nothing is written, moved or copied, and neither the solver nor the
+types of the parameters need to be loaded (a value of a custom type is stored as its text, which is the same
+parameter, see "Parameter Normalisation" in the manual).
+
+- `files`: paths of run files in the data folder of the current save path (`<save path>/data/<hash>.jld2`), e.g.
+  from [`find_sim_data`](@ref). Each must be a run of the store: at its own name (the hash of the parameters it
+  holds), in this version's file format, not a symbolic link, and each run only once. Files elsewhere are refused:
+  set the save path to their store (`set_save_path!`) or copy them in with [`import_sim_data`](@ref).
+- `labels`: one method name per file (`String`s or `Symbol`s), in the order of `files`; default `run_1`, `run_2`, … .
+  Refused: duplicates, names of reference methods ([`is_reference_method`](@ref): these are never run or shown), and
+  `Shared`, `Sweep`, `Config` and `default`.
+
+The parameters that all files have, with the same value (as the hash compares values: `true` is not `1`, `1` is not
+`1.0`), become `shared`; the others become the parameters of each file's method, also a key some files lack or that
+differs between them. So a parameter that differs between the runs (e.g. a resolution) becomes a method parameter, not
+a swept one: the configuration has no `varied` parameters, and the runs are told apart by their method names. The
+methods run in the order of `files` (`defaults`). One file without a label gives a configuration without methods
+(`shared` only); with a label, one method of that name.
+
+Every run of the result is exactly one file's stored parameters, so [`generate_tasks`](@ref) gives the files' runs
+(`calculate_hash` of each task is the name of its file); this is checked before the configuration is returned. Its
+`reference` and `postprocess` are `nothing` and it has no `sources`.
+
+The configuration describes stored runs: use it with computing off (`run_all_simulations(config; dry_run = true)`,
+PDEStudio's `compute = false`). Running it would call the solver named by the stored `:sim_func_name` with the stored
+parameters, values of custom types as text.
+
+Throws an `ArgumentError` naming the file and what to do for anything it refuses.
+
+```julia
+set_save_path!("results")
+files = find_sim_data(Dict(:sim_func_name => :cad_solver); verbose = false)
+config = config_from_files(files; labels = ["cons", "ghost", "gas"])
+```
+"""
+config_from_files(file::AbstractString; labels = nothing) = config_from_files([file]; labels)
+
+function config_from_files(files::AbstractVector; labels = nothing)
+    isempty(files) && throw(ArgumentError("config_from_files: no files given"))
+    all(f -> f isa AbstractString, files) ||
+        throw(ArgumentError("config_from_files: give the files as paths (strings)"))
+    names = labels === nothing && length(files) == 1 ? Symbol[] : _method_labels(labels, length(files))
+    data_dir = _data_dir()
+    runs = ParamDict[]
+    hashes = String[]
+    for (i, f) in enumerate(files)
+        clean, h = _stored_run(f, data_dir)
+        j = findfirst(==(h), hashes)
+        j === nothing || throw(ArgumentError("config_from_files: $(files[j]) and $f are the same run; give each run once"))
+        push!(runs, clean)
+        push!(hashes, h)
+    end
+
+    # shared: the pairs every file has with the same value (by its encoding); methods: the rest of each file
+    first_run = runs[1]
+    ids = Dict{Symbol, String}(k => _value_identity(v) for (k, v) in first_run)
+    shared = ParamDict(k => v for (k, v) in first_run
+                       if all(r -> haskey(r, k) && _value_identity(r[k]) == ids[k], @view runs[2:end]))
+    methods = MethodDict(m => ParamDict(k => v for (k, v) in r if !haskey(shared, k)) for (m, r) in zip(names, runs))
+    config = SimulationConfig(shared, methods, copy(names))
+
+    # each run of the configuration is its file (e.g. a stored parameter `:ignore` would be read as the method's
+    # list of shared keys to leave out)
+    for (i, h) in enumerate(hashes)
+        task = isempty(names) ? copy(shared) : assemble_params(shared, methods, names[i])
+        calculate_hash(task) == h ||
+            throw(ArgumentError("config_from_files: the parameters of $(files[i]) can't be given as a method of a " *
+                                "configuration (is one of them named `:ignore`?)"))
+    end
+    return config
+end
