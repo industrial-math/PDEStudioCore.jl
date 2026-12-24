@@ -93,6 +93,11 @@ runs, and each solver shows what its docstring claims (stability limits, order, 
 - Every export needs a docstring that appears in the docs (`checkdocs = :exports`).
 - Commit subjects: short and imperative, describing the behaviour change
   (e.g. `Hash enum parameters by value`).
+- Every user-visible change gets a line in `CHANGELOG.md` (the full discussion, measurements, and what downstream
+  code would notice: hashes, file format, statistics layers, API) and, if a user has to act on it or would notice it
+  (breaking change, changed results or hashes, new file format, stricter inputs, new API, big speed or memory
+  change), a short line in `RELEASE_NOTES.md` under "Unreleased". At a release (the bump PR, on the user's request)
+  that section becomes the version's heading. Keep the notes short; link to the changelog.
 
 <!-- aisignoff:begin -->
 ## AI signoff
