@@ -4,6 +4,8 @@ All notable changes to PDEStudioCore.jl are documented here. The format follows 
 
 ## [Unreleased]
 
+## 0.12.4 - 2026-12-25
+
 ### Added
 
 - **`config_from_files(files; labels = nothing)`** builds one `SimulationConfig` from runs in the store, one method

@@ -7,6 +7,8 @@ may break.
 
 ## Unreleased
 
+## 0.12.4 - 2026-12-25
+
 - **New:** `config_from_files(files; labels)` turns stored runs into one configuration (one method per file), so
   they can be looked at without the solver or the code that made them.
 
