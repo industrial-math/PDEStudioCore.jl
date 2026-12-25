@@ -25,6 +25,7 @@ include("solvers.jl")
     include("test_store.jl")
     include("test_layers.jl")
     include("test_config_files.jl")
+    include("test_config_from_files.jl")
 
     include("test_examples.jl")
 end

@@ -7,6 +7,9 @@ may break.
 
 ## Unreleased
 
+- **New:** `config_from_files(files; labels)` turns stored runs into one configuration (one method per file), so
+  they can be looked at without the solver or the code that made them.
+
 ## 0.12.3 - 2026-12-09
 
 - **Changed results for particle data:** statistics of Lagrangian data integrate with the solver's `:volumes` where

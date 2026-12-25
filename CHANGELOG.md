@@ -4,6 +4,18 @@ All notable changes to PDEStudioCore.jl are documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- **`config_from_files(files; labels = nothing)`** builds one `SimulationConfig` from runs in the store, one method
+  per file (labels given, else `run_1`, `run_2`, …), from the parameters stored in the files: stored runs can be
+  opened (e.g. in PDEStudio, with computing off) without the solver, the parameter types or the configuration that
+  made them. Shared are the pairs all files have with the same value as the hash compares them (`true` is not `1`);
+  everything else, also a parameter that differs between the runs, becomes a method parameter. Only the `"params"`
+  entry is read and nothing is written; files outside the data folder of the save path, under other names than their
+  hash, of another format, links, a run given twice and reference-like or reserved labels are refused with an
+  `ArgumentError` that says what to do. Each task of the result is checked to hash to its file's name. The hash, the
+  parameter normalisation and the file format are unchanged.
+
 ## 0.12.3 - 2026-12-09
 
 ### Changed
