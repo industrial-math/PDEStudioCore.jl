@@ -7,6 +7,9 @@ may break.
 
 ## Unreleased
 
+- **New:** `cache_enabled()` reads the conversion-cache switch, and `set_save_path!(path; create = false)` sets the
+  save path without creating folders.
+
 ## 0.12.4 - 2026-12-25
 
 - **New:** `config_from_files(files; labels)` turns stored runs into one configuration (one method per file), so

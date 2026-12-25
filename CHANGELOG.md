@@ -4,6 +4,14 @@ All notable changes to PDEStudioCore.jl are documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- **`cache_enabled()`** returns whether conversions are cached in the data files (the switch of `enable_cache!`), and
+  **`set_save_path!(path; create = false)`** points the store at a folder for the current process without creating
+  `data/` and `figures/` (the default `create = true` is the behaviour so far). `get_save_path()` is documented as a
+  pure getter. PDEStudio's figure renderer used the internals `_ENABLE_CONV_CACHE` and `_SAVE_ROOT_PATH` for this;
+  nothing else changes.
+
 ## 0.12.4 - 2026-12-25
 
 ### Added

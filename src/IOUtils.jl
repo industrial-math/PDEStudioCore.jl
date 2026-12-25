@@ -36,6 +36,14 @@ Toggles whether on-the-fly Eulerian/Lagrangian conversions are cached inside the
 enable_cache!(val::Bool) = (_ENABLE_CONV_CACHE[] = val)
 
 """
+    cache_enabled() -> Bool
+
+Whether on-the-fly Eulerian/Lagrangian conversions are cached inside the data file (off by default; switched with
+[`enable_cache!`](@ref)).
+"""
+cache_enabled() = _ENABLE_CONV_CACHE[]
+
+"""
     SimFileNotFoundError <: Exception
 
 Thrown when no data file matches the requested parameters (or hash), or a requested key is missing.
@@ -49,19 +57,28 @@ Base.showerror(io::IO, e::SimFileNotFoundError) = print(io, "SimFileNotFoundErro
 get_conv_key(res::Tuple) = "conv_E_" * join(res, "x")
 
 """
-    set_save_path!(path::AbstractString)
+    set_save_path!(path::AbstractString; create::Bool = true)
 
-Sets the root directory for saved data and creates its `data` and `figures` subdirectories.
-Returns `true` on success.
+Sets the root directory for saved data (the store: runs go to `<path>/data/`) for the current process, as an absolute
+path. Returns `true` on success.
+
+With `create = true` (the default) the `data` and `figures` subdirectories are created; if that fails, an error is
+logged, the save path is left as it was and `false` is returned. With `create = false` nothing is created or checked
+on disk: the store is only pointed at `path`, e.g. to read the runs of a folder without writing into it (a folder
+without `data/` holds no runs; writing a run creates `data/` then).
+
+See also [`get_save_path`](@ref).
 """
-function set_save_path!(path::AbstractString)
+function set_save_path!(path::AbstractString; create::Bool = true)
     abs_path = abspath(path)
-    try
-        mkpath(joinpath(abs_path, "data"))
-        mkpath(joinpath(abs_path, "figures"))
-    catch e
-        @error "Failed to create the save directory $abs_path" exception = e
-        return false
+    if create
+        try
+            mkpath(joinpath(abs_path, "data"))
+            mkpath(joinpath(abs_path, "figures"))
+        catch e
+            @error "Failed to create the save directory $abs_path" exception = e
+            return false
+        end
     end
     _SAVE_ROOT_PATH[] = abs_path
     @info "Module save root path set to: $abs_path"
@@ -69,9 +86,10 @@ function set_save_path!(path::AbstractString)
 end
 
 """
-    get_save_path()
+    get_save_path() -> String
 
-Returns the root directory used for saving (defaults to the working directory at load time).
+Returns the root directory used for saving (the working directory at load time until [`set_save_path!`](@ref) is
+called). Only reads the setting: nothing is created on disk.
 """
 get_save_path() = _SAVE_ROOT_PATH[]
 
