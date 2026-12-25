@@ -96,6 +96,16 @@ On disk, the solution is stored once (in `u`).
 
 ## 3. Storage Layout
 
+The store lives under the save path, set for the current process with [`set_save_path!`](@ref) and read with [`get_save_path`](@ref) (the working directory at load time until it is set):
+
+```julia
+set_save_path!("results")                     # creates results/data/ and results/figures/
+set_save_path!("results"; create = false)     # only points the store at results/, creates nothing
+get_save_path()                               # the absolute path; creates nothing
+```
+
+With `create = false` nothing is created or checked on disk, e.g. to read the runs of a folder without writing into it; a folder without `data/` holds no runs, and saving a run there creates `data/`.
+
 Every run is one file, `<save path>/data/<sha256>.jld2`, named by the hash of its normalised parameters ([`calculate_hash`](@ref)), so a run is found again from its parameters alone. The hash digests a canonical encoding of the parameters in which every value carries its kind and every text its length, so distinct normalised parameters never share an encoding (`true` and `1`, `"1"` and `1`, a matrix and a vector of the same numbers differ; hash format 4, PDEStudioCore 0.8). Normalisation itself is lossy for values that aren't data (see 6.): two values with the same stored text are one run, and [`generate_tasks`](@ref) refuses a configuration with two such runs. A lookup also checks the parameters stored in the file: a file is only ever taken for, and replaced by, the run its name stands for. A file at the name of a run that holds other parameters, or whose parameters can't be read, is never replaced: saving that run is an error, and the pipeline reports it as failed without running it.
 
 **The contract.** The store guarantees:
@@ -145,6 +155,7 @@ load_sim_data(params)                         # native data
 load_sim_data(params, :eulerian, (100, 50))   # grid at spacetime resolution (Nx, Nt)
 load_sim_data(params, :lagrangian)            # particles
 enable_cache!(true)                           # store conversions in the file
+cache_enabled()                               # whether conversions are stored (off by default)
 ```
 
 - **Eulerian → Eulerian** ([`resample_eulerian`](@ref)): linear interpolation in space, nearest-neighbour in time (no cross-fading of snapshots); statistics are resampled along the dimensions they keep. Axes whose resolution does not change (e.g. adaptive time steps) are kept as they are, and the values along them too. A new node on an old node takes its value, so a `NaN` node only reaches the new nodes whose interpolation uses it.

@@ -18,7 +18,7 @@ export ParamDict, MethodDict, VariedDict, StatDict, StatRegistry
 export create_param_dict, create_method_dict, create_varied_dict, create_sim_data
 
 # --- Globals & settings ---
-export set_save_path!, get_save_path, set_target_module!, get_target_module, enable_cache!
+export set_save_path!, get_save_path, set_target_module!, get_target_module, enable_cache!, cache_enabled
 export register_stat!, delete_stat!, add_stat!, calc_stat, get_kept_dims, get_kept_indices, get_integration_measure
 export get_stat_registry, set_stat_registry!, reset_stat_registry!, set_stat_preset!
 
