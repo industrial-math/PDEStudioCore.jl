@@ -4,6 +4,8 @@ All notable changes to PDEStudioCore.jl are documented here. The format follows 
 
 ## [Unreleased]
 
+## 0.12.5 - 2026-12-25
+
 ### Added
 
 - **`cache_enabled()`** returns whether conversions are cached in the data files (the switch of `enable_cache!`), and

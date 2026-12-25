@@ -7,6 +7,8 @@ may break.
 
 ## Unreleased
 
+## 0.12.5 - 2026-12-25
+
 - **New:** `cache_enabled()` reads the conversion-cache switch, and `set_save_path!(path; create = false)` sets the
   save path without creating folders.
 
