@@ -470,3 +470,32 @@ end
     ok = SimulationConfig(shared; varied = create_varied_dict(joint_sweep(:N => [40, 80], :cell => [0.15, 0.1])))
     @test_logs generate_tasks(ok)
 end
+
+quiet_lookup_solver(p) = (x = [0.0, 0.5, 1.0]; create_sim_data(x, x .+ p[:N], p))
+module QuietLookupElsewhere end   # a target module that doesn't define `quiet_lookup_solver`
+
+@testset "Checking a stored run's solver version doesn't warn when the solver can't be looked up" begin
+    set_save_path!(mktempdir())
+    p = Dict(:N => 2, :sim_func_name => :quiet_lookup_solver)
+    cfg = SimulationConfig(p)
+    @test run_all_simulations(cfg).ran == [p]
+    # the stored run records a solver version (as a solver from a package does)
+    d = load_sim_data(p)
+    d.metadata[:provenance][:solver_version] = "9.9.9"
+    save_sim_data(d; overwrite = true, verbose = false)
+    @test load_sim_data(p).metadata[:provenance][:solver_version] == "9.9.9"
+    target = PDEStudioCore.get_target_module()
+    try
+        PDEStudioCore.set_target_module!(QuietLookupElsewhere)
+        # the solver doesn't resolve: the version can't be compared, the stored run is used, without a warning
+        s = @test_logs min_level = Base.CoreLogging.Warn run_all_simulations(cfg)
+        @test s.cached == [p] && isempty(s.changed) && isempty(s.ran) && isempty(s.failed)
+        @test load_sim_data(p).stats[:Solution] == d.stats[:Solution]
+        # a lookup that is needed still warns, and a run that needs the solver fails with the reason
+        @test (@test_logs (:warn, r"Could not resolve function `quiet_lookup_solver`") PDEStudioCore.resolve_dynamic_function(:quiet_lookup_solver)) === nothing
+        s = @test_logs (:warn, r"Could not resolve function `quiet_lookup_solver`") match_mode = :any run_all_simulations(cfg; force_overwrite = true)
+        @test length(s.failed) == 1 && occursin("could not resolve the solver function", repr("text/plain", s))
+    finally
+        PDEStudioCore.set_target_module!(target)
+    end
+end
