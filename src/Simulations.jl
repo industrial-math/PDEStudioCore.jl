@@ -377,7 +377,11 @@ function _code_changed(path::AbstractString, params::AbstractDict, metadata::Abs
         recorded && last isa AbstractString && stored_last != last && return true
     end
     if stored_version !== nothing
-        solver = try _resolve_solver(params) catch; nothing end
+        # (only a comparison: a solver that doesn't resolve here just isn't compared, quietly, as `_resolve_configured`
+        # looks up; a run that needs the solver reports it)
+        solver = Base.with_logger(Base.CoreLogging.NullLogger()) do
+            try _resolve_solver(params) catch; nothing end
+        end
         v = solver === nothing ? nothing : _func_version(solver)
         v !== nothing && v != stored_version && return true
     end

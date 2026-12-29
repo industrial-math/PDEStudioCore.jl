@@ -4,6 +4,12 @@ All notable changes to PDEStudioCore.jl are documented here. The format follows 
 
 ## [Unreleased]
 
+### Fixed
+
+- A stored run that records a solver version (a solver from a package) no longer logs "Could not resolve function …"
+  each time the pipeline checks it for changed code while the solver can't be looked up (e.g. another target module):
+  the version just isn't compared, as before. A run that needs the solver still warns and fails with the reason.
+
 ## 0.12.5 - 2026-12-25
 
 ### Added
