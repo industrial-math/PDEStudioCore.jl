@@ -6,8 +6,8 @@ authors:
     email: "dev@blackslash.win"
     orcid: https://orcid.org/0009-0000-1223-4611
 title: "PDEStudioCore.jl: High-Performance Numerical Backend for PDE Simulations"
-version: 0.12.5
-date-released: 2026-12-25
+version: 0.12.6
+date-released: 2026-12-29
 url: "https://github.com/industrial-math/PDEStudioCore.jl"
 identifiers:
   - type: doi
